@@ -138,6 +138,15 @@ describe("worker loop", () => {
     expect(calls[1]!.body.facts).toEqual([{ ...fact("We use pnpm."), replaces: "f-1" }, fact("Lockfiles are committed.")]);
   });
 
+  it("offers the claim's mentioned repos as scopes and keeps a fact in one", async () => {
+    const runner = fakeRunner([{ facts: [fact("We use pnpm.", "repo:gh/o/b"), fact("Lockfiles are committed.", "repo:gh/o/c")] }]);
+    const episode = { id: "e4", kind: "session", repo_key: null, content: "user: let's use pnpm\nassistant: decided, pnpm it is", remember_request: false, personal_scope: null, mentioned_repos: ["gh/o/b"] };
+    const { hive, calls } = fakeHive(claimed(undefined, { episode }));
+    expect(await step(deps(hive, runner))).toBe("completed");
+    expect(runner.prompts[0]).toContain('"repo:gh/o/b" for a fact about that repository');
+    expect(calls[1]!.body.facts).toEqual([fact("We use pnpm.", "repo:gh/o/b")]);
+  });
+
   it("a claim without related (an older hive) sends none and drops any replaces", async () => {
     const runner = fakeRunner([{ facts: [{ ...fact("We use pnpm."), replaces: "f-1" }] }]);
     const { hive, calls } = fakeHive(claimed());

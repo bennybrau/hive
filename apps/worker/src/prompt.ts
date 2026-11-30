@@ -39,11 +39,13 @@ export function loadPrompt(path: URL | string = PROMPT_PATH): Prompt {
 
 /**
  * Scopes a fact from this episode may take: `global`, plus `repo:<key>` when the episode has a repo, plus
- * the user's `personal:<user>` when the claim offers it (a remember job).
+ * the user's `personal:<user>` when the claim offers it (a remember job), plus `repo:<key>` for each repo the
+ * session names (`mentioned`).
  */
-export function allowedScopes(repoKey: string | null, personalScope?: string | null): string[] {
+export function allowedScopes(repoKey: string | null, personalScope?: string | null, mentioned: string[] = []): string[] {
   const scopes = repoKey ? ["global", `repo:${repoKey}`] : ["global"];
-  return personalScope ? [...scopes, personalScope] : scopes;
+  if (personalScope) scopes.push(personalScope);
+  return [...scopes, ...mentioned.map((k) => `repo:${k}`)];
 }
 
 /** What the transcript is, and where quotes may come from, per episode kind. */
@@ -84,7 +86,7 @@ When the person's words contradict or update one of these, the fact you write st
 
 /**
  * `remember` = this is a remember job; its personal scope, if any, is offered as a scope. `related` = the facts the
- * claim sent, which a fact may replace.
+ * claim sent, which a fact may replace. `mentioned` = other repos a session or plain turn names, offered as scopes.
  */
 export function renderPrompt(
   prompt: Prompt,
@@ -92,11 +94,17 @@ export function renderPrompt(
   kind: string,
   remember?: { personalScope: string | null },
   related: RelatedFact[] = [],
+  mentioned: string[] = [],
 ): string {
   const { source, quoteRule } = SOURCES[kind] ?? SOURCES.session!;
+  // only a session or plain turn names other repos; every other job renders as before
+  const named = (kind === "session" || kind === "turn") && !remember ? mentioned.map((k) => `"repo:${k}"`).join(" or ") : "";
   let scopes = repoKey
     ? `"repo:${repoKey}" by default: anything about this repo's code, infrastructure, tooling or process. "global" only for facts that hold in any repo: a person's working preferences, or how a third-party tool behaves everywhere.`
-    : `"global".`;
+    : named
+      ? `${named} for a fact about that repository's code, product behaviour, tooling or process. "global" only for a fact that holds in any repo, such as a person's working preferences.`
+      : `"global".`;
+  if (repoKey && named) scopes += ` ${named} only for a fact that is plainly about that other repository.`;
   if (remember?.personalScope) scopes += ` "${remember.personalScope}" for a note that is about this user alone and that they would not want shared.`;
   return prompt.body
     .replaceAll("{{scopes}}", scopes)

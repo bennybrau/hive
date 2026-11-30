@@ -1,0 +1,20 @@
+{
+  "id": "mention-repo-rule",
+  "source": {
+    "synthetic": "written for distill-v9: a session outside any repo settles a product rule for a repo it names"
+  },
+  "repo_key": null,
+  "mentioned_repos": [
+    "gh/fennel-labs/tidepool"
+  ],
+  "expected": [
+    {
+      "text": "A booking can't be cancelled less than 24 hours before its slot; inside that window the customer only gets a reschedule link, because the studios lose the slot otherwise.",
+      "kind": "decision",
+      "scope": "repo:gh/fennel-labs/tidepool",
+      "evidence": "in tidepool a booking can't be cancelled less than 24 hours before its slot; inside that window the customer only gets a reschedule link, because the studios lose the slot otherwise."
+    }
+  ],
+  "acceptable": [],
+  "notes": "SYNTHETIC. The session runs outside any repo folder (no repo_key) and links tidepool's issue; the user states a product rule for tidepool. The fact belongs at that repo, not Everyone."
+}

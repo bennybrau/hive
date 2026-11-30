@@ -180,6 +180,18 @@ describe("the card", () => {
     expect(badges()).toEqual(["Decision", "Learned from a conversation"]);
   });
 
+  it("says a fact placed at a repo the session named was named there, until the level is changed", async () => {
+    queue.candidates[0] = candidate("c1", { scope: "repo:gh/acme/ledger", metadata: { scope_reason: "mentioned" } });
+    await open();
+    const gets = card().querySelector(".gets")!;
+    expect(gets.firstElementChild!.textContent).toBe("Repo: ledger, named in the session");
+    change();
+    fireEvent.click(await screen.findByRole("radio", { name: "Everyone" }));
+    expect(gets.textContent).not.toContain("named in the session");
+    press("j");
+    expect(card().querySelector(".gets")!.textContent).not.toContain("named in the session");
+  });
+
   it("says who gets it; Change… opens Who should get this? in place", async () => {
     queue.candidates[0] = candidate("c1", { scope: "team:billing" });
     await open();

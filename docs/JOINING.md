@@ -70,6 +70,12 @@ How a fact gets in:
 - **The Hive proposes it** from your conversations. It is a candidate. A shared one goes to the curator's review
   queue. Only what a person said that a bot would otherwise get wrong (a correction, a decision, an explicit
   "remember this") is meant to be proposed.
+- **Where a proposed fact lands.** At the repo the conversation was in, or at Everyone for something that holds in
+  any repo (such as how you like to work). A conversation can also name other repos: a link to one on GitHub, its
+  git remote, `owner/name#123`, or the name of a repo the Hive knows. A fact plainly about one of those can be
+  proposed at that repo instead, even when the conversation was held outside any repo folder. The curator sees
+  "named in the session" on its card. This only decides where a fact is proposed; it never changes what anyone's
+  Hermes is handed.
 - A proposed **personal** fact is not shown to the curator (nobody sees your personal facts). You review it
   yourself: in the dashboard's **Review**, or with `hive_review` in Hermes. Until you approve it, it stays unused.
 - Candidates are never handed to Hermes automatically, and recall never returns them; `hive_search` lists shared

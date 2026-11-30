@@ -1,0 +1,4 @@
+user: morning. I merged https://github.com/fennel-labs/tidepool/pull/57 last night, so that's off my plate. Can you explain how a JavaScript Map differs from a plain object for lookups?
+assistant: A Map keeps insertion order for any key type, has a size property and is faster for frequent adds and deletes. A plain object only takes string or symbol keys and inherits from its prototype unless you create it with Object.create(null).
+user: useful. One thing for every explanation you give me: lead with a short code example and put the prose after it, I skim text and read code.
+assistant: Understood, code first from now on.

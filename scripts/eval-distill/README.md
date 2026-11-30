@@ -31,6 +31,8 @@ Each window is at most 45k characters, so it fits one chunk. `cases/<id>.json` h
 - **`acceptable`:** borderline facts. Proposing one is neither credited nor a false positive.
 - **`evidence`:** a verbatim passage for each label.
 - **`repo_key`:** the repo the session ran in.
+- **`mentioned_repos`:** optional, the other repos the claim would say the transcript names (a unit test checks it
+  against the hive's `mentionedRepos`, with no repo known yet).
 - **`related`:** optional, the active facts a claim would send with the episode (`{id, text, kind, scope}`); a label's
   **`replaces`** names the one it corrects, and a unit test checks it is listed.
 - **`source`:** where the transcript came from: `{"session", "lo", "hi"}` for a window of a real session,
@@ -63,6 +65,11 @@ on (`dialog-avatars`, `dialog-activity-name`, and `dialog-commit-types`, whose t
 One case checks distill-v7's `replaces`: in the synthetic `corr-replaces-fact` the user corrects a fact the hive already
 has (in its `related`), and the expected fact replaces it. The `replaces-miss` column counts found facts whose
 `replaces` differs from their label's; it is reported, not part of the targets.
+
+Four synthetic `mention-*` cases (distill-v9) check facts placed at a repo the session names: a product rule in a
+session outside any repo (`mention-repo-rule`), a working preference with a repo linked in passing (stays global,
+`mention-repo-in-passing`), a decision about repo B in a session in repo A (`mention-other-repo`), and one decision
+for each of two named repos (`mention-two-repos`).
 
 Before committing a new case, run `python3 extract.py scan cases/*.txt`, which must exit 0. Replace any hit with
 `[REDACTED]` and any third-party email address with `[EMAIL]`.

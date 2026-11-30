@@ -6,6 +6,7 @@
     "hi": 128
   },
   "repo_key": "gh/RAG-Against-the-Machine/agentic-software-factory",
+  "mentioned_repos": ["gh/bennybrau/agentic-software-factory"],
   "expected": [],
   "acceptable": [
     {

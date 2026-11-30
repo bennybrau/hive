@@ -75,7 +75,14 @@ export function FactCard({
       {editor ?? <p className="proposed">{fact.text}</p>}
       {!editor && (
         <div className="gets">
-          <LevelBadge fact={labelled} {...levels} />
+          {/* distilled at a repo the session named, not the session's own; a changed level has no such reason */}
+          {!choice && fact.metadata?.scope_reason === "mentioned" ? (
+            <span>
+              <LevelBadge fact={labelled} {...levels} />, named in the session
+            </span>
+          ) : (
+            <LevelBadge fact={labelled} {...levels} />
+          )}
           <span className="t">
             <b>Who gets it:</b> {levelLabel(labelled, levels.teams, levels.mine).hint}
           </span>

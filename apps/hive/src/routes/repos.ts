@@ -8,6 +8,7 @@ import {
 } from "../git.js";
 import { RepoBusyError, type RepoSync } from "../jobs/repo-sync.js";
 import { verifyAnchors } from "../jobs/verify.js";
+import { knownRepoKeys } from "../mentions.js";
 import { encryptSecret } from "../secrets.js";
 
 export interface RepoDeps {
@@ -209,16 +210,7 @@ export function repoRoutes(app: FastifyInstance, pool: pg.Pool, deps: RepoDeps):
   });
 
   /** Every repo key there is: registered repos and the repo scopes of active or candidate facts. */
-  app.get("/v1/repo-keys", async () => {
-    const { rows } = await pool.query<{ key: string }>(
-      `select key from (
-         select key from repos
-         union
-         select substr(scope, 6) from facts where scope like 'repo:%' and status in ('active', 'candidate')
-       ) k order by key collate "C"`,
-    );
-    return { repo_keys: rows.map((r) => r.key) };
-  });
+  app.get("/v1/repo-keys", async () => ({ repo_keys: await knownRepoKeys(pool) }));
 
   /** Files that were not indexed, and why (scanned PDFs, too big, unreadable). */
   app.get<{ Querystring: { key: string } }>(

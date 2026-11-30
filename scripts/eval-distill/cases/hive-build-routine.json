@@ -6,6 +6,7 @@
     "hi": 1151
   },
   "repo_key": "gh/bennybrau/hive",
+  "mentioned_repos": ["gh/bennybrau/agentic-software-factory"],
   "expected": [],
   "acceptable": [
     {

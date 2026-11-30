@@ -158,7 +158,7 @@ describe("ClaudeAuth", () => {
 
 describe("prompt", () => {
   it("the prompt file carries its version", () => {
-    expect(loadPrompt(PROMPT_PATH).version).toBe("distill-v8");
+    expect(loadPrompt(PROMPT_PATH).version).toBe("distill-v9");
     expect(loadPrompt(PROMPT_PATH).body).toContain('{"facts":[]}');
   });
 
@@ -218,6 +218,42 @@ describe("prompt", () => {
     expect(allowedScopes("gh/o/r", null)).toEqual(["global", "repo:gh/o/r"]);
     expect(allowedScopes("gh/o/r", "personal:alice")).toEqual(["global", "repo:gh/o/r", "personal:alice"]);
     expect(allowedScopes(null, "personal:alice")).toEqual(["global", "personal:alice"]);
+  });
+
+  it("allowedScopes adds a repo scope for each mentioned repo", () => {
+    expect(allowedScopes(null, null, ["gh/o/b", "gh/o/c"])).toEqual(["global", "repo:gh/o/b", "repo:gh/o/c"]);
+    expect(allowedScopes("gh/o/r", null, ["gh/o/b"])).toEqual(["global", "repo:gh/o/r", "repo:gh/o/b"]);
+    expect(allowedScopes("gh/o/r", null, [])).toEqual(["global", "repo:gh/o/r"]);
+  });
+
+  it("renderPrompt offers the mentioned repos: as the default with no repo, plainly-about-it only beside one", () => {
+    const prompt = loadPrompt(PROMPT_PATH);
+    const scopeLine = (out: string) => out.split("\n").find((l) => l.startsWith("- scope: "));
+    expect(scopeLine(renderPrompt(prompt, null, "session", undefined, [], ["gh/o/b"]))).toBe(
+      `- scope: "repo:gh/o/b" for a fact about that repository's code, product behaviour, tooling or process. "global" only for a fact that holds in any repo, such as a person's working preferences.`,
+    );
+    expect(scopeLine(renderPrompt(prompt, null, "turn", undefined, [], ["gh/o/b", "gh/o/c"]))).toBe(
+      `- scope: "repo:gh/o/b" or "repo:gh/o/c" for a fact about that repository's code, product behaviour, tooling or process. "global" only for a fact that holds in any repo, such as a person's working preferences.`,
+    );
+    expect(scopeLine(renderPrompt(prompt, "gh/o/r", "session", undefined, [], ["gh/o/b"]))).toBe(
+      `- scope: "repo:gh/o/r" by default: anything about this repo's code, infrastructure, tooling or process. "global" only for facts that hold in any repo: a person's working preferences, or how a third-party tool behaves everywhere. "repo:gh/o/b" only for a fact that is plainly about that other repository.`,
+    );
+    // nothing mentioned: as distill-v8
+    expect(scopeLine(renderPrompt(prompt, null, "session"))).toBe(`- scope: "global".`);
+    for (const repo of [null, "gh/o/r"]) {
+      for (const kind of ["session", "turn"]) expect(renderPrompt(prompt, repo, kind, undefined, [], [])).toBe(renderPrompt(prompt, repo, kind));
+    }
+  });
+
+  it("renderPrompt ignores mentioned repos on an asf_run, an asf_dialog and a remember job", () => {
+    const prompt = loadPrompt(PROMPT_PATH);
+    for (const repo of [null, "gh/o/r"]) {
+      for (const kind of ["asf_run", "asf_dialog"]) {
+        expect(renderPrompt(prompt, repo, kind, undefined, [], ["gh/o/b"])).toBe(renderPrompt(prompt, repo, kind));
+      }
+      const remember = { personalScope: "personal:alice" };
+      expect(renderPrompt(prompt, repo, "turn", remember, [], ["gh/o/b"])).toBe(renderPrompt(prompt, repo, "turn", remember));
+    }
   });
 
   it("parseFacts keeps valid facts and drops malformed or out-of-scope ones", () => {

@@ -1,0 +1,20 @@
+{
+  "id": "mention-repo-in-passing",
+  "source": {
+    "synthetic": "written for distill-v9: a working preference in a session that names a repo only in passing"
+  },
+  "repo_key": null,
+  "mentioned_repos": [
+    "gh/fennel-labs/tidepool"
+  ],
+  "expected": [
+    {
+      "text": "Lead every explanation with a short code example and put the prose after it, because the person skims text and reads code.",
+      "kind": "preference",
+      "scope": "global",
+      "evidence": "lead with a short code example and put the prose after it, I skim text and read code."
+    }
+  ],
+  "acceptable": [],
+  "notes": "SYNTHETIC. The repo is linked once, in passing; the only fact is the person's working preference, which stays at Everyone."
+}
