@@ -1,0 +1,6 @@
+user: planning day. Two repos: https://github.com/fennel-labs/tidepool and https://github.com/fennel-labs/lantern. Start with tidepool: what does it send customers today?
+assistant: From the README, tidepool sends a confirmation email and a reminder 2 hours before each slot.
+user: make that the rule for tidepool: reminders go out by SMS, not email, 2 hours before the slot, because customers ignore email on the day.
+assistant: Got it. And lantern?
+user: for lantern, search results are cached for 10 minutes at most, because studio owners edit their listings and expect to see the change.
+assistant: Understood, I'll note both on the planning board (https://github.com/fennel-labs/lantern/issues/101 and https://github.com/fennel-labs/tidepool/issues/230).

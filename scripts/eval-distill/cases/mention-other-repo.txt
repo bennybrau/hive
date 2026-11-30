@@ -1,0 +1,5 @@
+user: the harbor tests pass now, thanks. Different thing while I remember: the lantern release last week broke search for a whole weekend (https://github.com/fennel-labs/lantern/issues/90).
+assistant: I saw the issue. The rollback took a while because nobody on call knew the lantern indexer.
+user: right. So for lantern we never cut a release on a Friday, because its on-call rotation is thin at weekends and nobody else knows the indexer.
+assistant: Noted. Should I add that to lantern's release checklist? It lives in https://github.com/fennel-labs/lantern/blob/main/RELEASING.md.
+user: yes later, not now

@@ -12,6 +12,8 @@ export interface Claimed {
     remember_request: boolean;
     /** `personal:<user>` on a remember job, else null. */
     personal_scope: string | null;
+    /** Other repos the session names, whose `repo:<key>` a fact may also take (absent from an older hive = none). */
+    mentioned_repos?: string[];
   };
   /** Active facts close to the episode, which a fact may replace (absent = none). */
   related?: RelatedFact[];

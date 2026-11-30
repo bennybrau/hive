@@ -1,0 +1,5 @@
+user: quick product question about tidepool, the booking app: https://github.com/fennel-labs/tidepool/issues/212 asks whether customers can cancel a slot the same morning. What does the code do today?
+assistant: I can't see the repository from here, but from the issue thread the cancel button is shown until the slot starts, and the refund is always full. The issue proposes a cutoff.
+user: ok, decided then: in tidepool a booking can't be cancelled less than 24 hours before its slot; inside that window the customer only gets a reschedule link, because the studios lose the slot otherwise.
+assistant: Got it. I'll write that up as a comment on https://github.com/fennel-labs/tidepool/issues/212 for whoever picks it up.
+user: thanks

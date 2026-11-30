@@ -1,0 +1,20 @@
+{
+  "id": "mention-other-repo",
+  "source": {
+    "synthetic": "written for distill-v9: a session in repo A settles a decision about repo B"
+  },
+  "repo_key": "gh/fennel-labs/harbor",
+  "mentioned_repos": [
+    "gh/fennel-labs/lantern"
+  ],
+  "expected": [
+    {
+      "text": "Never cut a release on a Friday, because the on-call rotation is thin at weekends and nobody else knows the indexer.",
+      "kind": "convention",
+      "scope": "repo:gh/fennel-labs/lantern",
+      "evidence": "for lantern we never cut a release on a Friday, because its on-call rotation is thin at weekends and nobody else knows the indexer."
+    }
+  ],
+  "acceptable": [],
+  "notes": "SYNTHETIC. The session runs in harbor (repo_key) but the user's rule is plainly about lantern, which the session links; the fact belongs at lantern."
+}

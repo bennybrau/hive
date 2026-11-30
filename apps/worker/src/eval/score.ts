@@ -24,6 +24,8 @@ export interface EvalCase {
   acceptable: Label[];
   /** The active facts a claim would send with this episode (default none). */
   related?: RelatedFact[];
+  /** The other repos the claim would say the transcript names (default none). */
+  mentioned_repos?: string[];
   transcript: string;
 }
 

@@ -323,8 +323,17 @@ a remember job. A claim leases the job for `HIVE_DISTILL_LEASE_SECONDS` (default
 an expired lease puts it back in the queue, and after 3 attempts (expired or failed) it is `failed` for good.
 
 - `POST /v1/worker/distill/claim` → `200 {job:{id, attempts, lease_until}, episode:{id, kind, repo_key, content,
-  remember_request, personal_scope}, related:[{id, text, kind, scope}], prompt_version, credential}`, highest priority first, then oldest.
-  `related` is up to 8 `active` facts in the episode's scopes (`global`, `repo:<repo_key>`, `personal:<episode user>`)
+  remember_request, personal_scope, mentioned_repos}, related:[{id, text, kind, scope}], prompt_version, credential}`, highest priority first, then oldest.
+  `mentioned_repos` is up to 3 other repo keys a `session` or plain (not remember) `turn` names in its distill view
+  (`[]` on any other job), most mentions first, ties by the earliest, the episode's own `repo_key` left out; its facts
+  may also take `repo:<key>` for each. No model call: a git remote (`git@host:path`, `ssh://`, `git://`, or a URL
+  ending `.git`); a GitHub web URL, keyed by its first two path segments (issue, pull request and file links count);
+  another web URL only when its host and path start with a known repo key (as `GET /v1/repo-keys`); a known key
+  written out in full; `owner/name#123` when exactly one known key ends in `/owner/name`; a known repo's last path
+  segment as a whole word (any case), when no other known repo shares it, it is at least 5 characters and it appears
+  at least twice. A repo the Hive has never seen counts from its URL alone.
+  `related` is up to 8 `active` facts in the episode's scopes (`global`, `repo:<repo_key>`, `personal:<episode user>`,
+  `repo:<key>` for each of `mentioned_repos`)
   that a distilled fact may replace: with an episode embedding, the embedded facts closest by cosine; without one, the
   facts sharing a word with the episode (OR-ed keyword query of the fact's text), best `ts_rank` first. Their ids are
   kept on the job. Always `[]` on a remember job and an `asf_run` job.
@@ -346,7 +355,8 @@ an expired lease puts it back in the queue, and after 3 attempts (expired or fai
   isn't in the episode), `non_user_quote` (it is, but not inside a user turn: a turn starts at a line beginning
   `user: ` and ends before the next line starting with `user: `, `assistant` or `tool(`, and each `"user_response"`
   value (still JSON-escaped, as it appears in the episode) on a line starting `tool(clarify): ` is a user turn of its own; checked on `session` and
-  `asf_dialog` jobs, not on a remember job or an `asf_run` job), and `scope_not_allowed` (only `global`, `repo:<episode repo_key>`, `personal:<episode user>`).
+  `asf_dialog` jobs, not on a remember job or an `asf_run` job), and `scope_not_allowed` (only `global`, `repo:<episode repo_key>`, `personal:<episode user>`, and `repo:<key>` for
+  each repo the episode names, worked out again here as for the claim's `mentioned_repos`; the body carries no list).
   `dropped_non_user_quote` counts the `non_user_quote` drops (always present, 0 when none). A fact with the same text as an existing one, or
   cosine > 0.92 to a candidate/active fact in its scope (when embeddings are on), or anchored on the same quote (whitespace
   collapsed) as a candidate, active or retracted (not superseded) fact in its scope with cosine ≥ 0.80 to it (with no embedding on either side: when the
@@ -354,7 +364,8 @@ an expired lease puts it back in the queue, and after 3 attempts (expired or fai
   `{episode_id, quote, repo_key}` anchor instead of a new row (on `session`, `asf_dialog` and remember jobs alike); the rest become `origin: distilled`, `status: candidate` facts authored by the episode's
   user, with that anchor. Such a new candidate keeps `replaces` (≤ 100 chars) as `metadata.replaces` only when it is an id
   the claim sent in `related` and that fact is in the candidate's scope; otherwise (and on an anchored fact or a remember
-  job) it is dropped without a word. A retracted fact matched by its quote gains the anchor and stays retracted, so a rejected
+  job) it is dropped without a word. A new candidate at a repo the episode names gets `metadata.scope_reason: "mentioned"`,
+  which the review queue returns with it. A retracted fact matched by its quote gains the anchor and stays retracted, so a rejected
   fact isn't sent back for review. When the fact a new candidate `replaces` was cited before the person said it, that
   fact is flagged as corrected (`metadata.correction` with `candidate_id` = the candidate, `text` = the user turn
   holding the quote, `user: ` removed), in the same transaction: on a `session` or `asf_dialog`, `[hive:<its first 8

@@ -279,7 +279,9 @@ Each card, top to bottom:
   remember** if someone asked for it.
 - The proposed fact, in large type.
 - **Who gets it**: the level it would be approved for and what that means. **Change…** opens **Who should get
-  this?** in place, so you can approve it for another repo, a team or everyone instead.
+  this?** in place, so you can approve it for another repo, a team or everyone instead. **Repo:** *name*, **named
+  in the session** means the conversation wasn't held in that repo but named it (a link, its remote, or its name),
+  and Hive placed the fact there because it is about that repo.
 - **Why Hive thinks so**: what the person said, with who said it, where (for example "in a factory plan approval")
   and when. Hover the time for the full date. Without a conversation it shows the passage the fact quotes, or the
   file and lines.

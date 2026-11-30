@@ -64,7 +64,7 @@ async function runCase(deps: LoopDeps, judgeRunner: Runner, c: EvalCase, credent
   try {
     const { facts, usage } = await distill(deps, {
       job: { id: `eval-${c.id}`, attempts: 1, lease_until: "" },
-      episode: { id: c.id, kind, repo_key: c.repo_key, content: distillView(c.transcript), remember_request: false, personal_scope: null },
+      episode: { id: c.id, kind, repo_key: c.repo_key, content: distillView(c.transcript), remember_request: false, personal_scope: null, mentioned_repos: c.mentioned_repos ?? [] },
       related: c.related ?? [],
       prompt_version: deps.prompt.version,
       credential,

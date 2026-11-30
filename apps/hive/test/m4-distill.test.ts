@@ -92,7 +92,7 @@ describe("claim", () => {
     const body = res.json();
     expect(body).toEqual({
       job: { id: expect.any(String), attempts: 1, lease_until: expect.any(String) },
-      episode: { id: ep.id, kind: "session", repo_key: "gh/acme/api", content: distillView(TRANSCRIPT), remember_request: false, personal_scope: null },
+      episode: { id: ep.id, kind: "session", repo_key: "gh/acme/api", content: distillView(TRANSCRIPT), remember_request: false, personal_scope: null, mentioned_repos: [] },
       related: [],
       prompt_version: DISTILL_PROMPT_VERSION,
       credential: CREDENTIAL,
@@ -627,6 +627,99 @@ describe("related facts and replaces", () => {
       { text: "Invoices are nightly.", kind: "system", scope: "global", quote: "nightly", replaces: "x".repeat(101) },
     ]);
     expect(res.statusCode).toBe(400);
+  });
+});
+
+describe("mentioned repos", () => {
+  const NAMED = `user: in https://github.com/acme/ledger/issues/4 we settled it: exports always stream rows, never load them all.
+assistant: Understood.
+user: and payroll runs on payroll's own cron. I prefer short answers.`;
+  const fact = (text: string, scope: string, quote: string) => ({ text, kind: "decision", scope, quote });
+
+  it("the claim names the repos the session names; complete keeps a fact there, marked, and drops any other repo", async () => {
+    await setCredential();
+    // payroll is known (a fact has its scope), so its bare name counts; ledger was never seen, its URL counts alone
+    await pool.query(
+      `insert into facts (text, kind, scope, origin, status, content_hash) values ('Payroll pays monthly.', 'decision', 'repo:gh/acme/payroll', 'authored', 'active', 'h-payroll')`,
+    );
+    await postEpisode(app, alice.token, "session", NAMED);
+    const res = await claim(app, worker.token);
+    expect(res.statusCode, res.body).toBe(200);
+    const { job, episode } = res.json();
+    expect(episode.repo_key).toBeNull();
+    expect(episode.mentioned_repos).toEqual(["gh/acme/payroll", "gh/acme/ledger"]);
+
+    const done = await complete(app, worker.token, job.id, [
+      fact("Exports stream rows instead of loading them all.", "repo:gh/acme/ledger", "exports always stream rows"),
+      fact("Payroll runs on its own cron.", "repo:gh/acme/payroll", "payroll runs on payroll's own cron"),
+      fact("Answers are short.", "global", "I prefer short answers."),
+      fact("Exports never load all rows.", "repo:gh/acme/other", "never load them all"),
+    ]);
+    expect(done.statusCode, done.body).toBe(200);
+    const { result } = done.json();
+    expect(result.dropped).toEqual([{ text: "Exports never load all rows.", reason: "scope_not_allowed" }]);
+    expect(result.created).toHaveLength(3);
+    const rows = await pool.query<{ scope: string; metadata: object }>(
+      "select scope, metadata from facts where id = any($1) order by array_position($1::uuid[], id)",
+      [result.created],
+    );
+    expect(rows.rows).toEqual([
+      { scope: "repo:gh/acme/ledger", metadata: { scope_reason: "mentioned" } },
+      { scope: "repo:gh/acme/payroll", metadata: { scope_reason: "mentioned" } },
+      { scope: "global", metadata: {} },
+    ]);
+
+    // the review queue hands the reason on to the card
+    const queue = await app.inject({ url: "/v1/review/queue?origin=distilled", headers: auth(curator.token) });
+    const byScope = new Map(queue.json().candidates.map((c: { scope: string; metadata: object }) => [c.scope, c.metadata]));
+    expect(byScope.get("repo:gh/acme/ledger")).toEqual({ scope_reason: "mentioned" });
+    expect(byScope.get("global")).toEqual({});
+  });
+
+  it("the server works the list out again: a repo the worker claims was named is still dropped", async () => {
+    await setCredential();
+    await postEpisode(app, alice.token, "session", NAMED);
+    const { job } = (await claim(app, worker.token)).json();
+    // the complete body has no mentioned_repos: one the worker adds is ignored
+    const made = fact("Exports never load all rows.", "repo:gh/acme/made-up", "never load them all");
+    const res = await app.inject({
+      method: "POST",
+      url: `/v1/worker/distill/${job.id}/complete`,
+      headers: auth(worker.token),
+      payload: { facts: [made], usage: USAGE, mentioned_repos: ["gh/acme/made-up"] },
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json().result).toMatchObject({ created: [], dropped: [{ text: made.text, reason: "scope_not_allowed" }] });
+  });
+
+  it("related facts also come from the mentioned repos", async () => {
+    await setCredential();
+    const at = (text: string, scope: string) =>
+      pool.query<{ id: string }>(
+        `insert into facts (text, kind, scope, origin, status, content_hash) values ($1, 'decision', $2, 'authored', 'active', $3) returning id`,
+        [text, scope, `h-${text}`],
+      );
+    const ledger = (await at("Exports load rows in one query.", "repo:gh/acme/ledger")).rows[0]!.id;
+    const other = (await at("Exports load rows in pages.", "repo:gh/acme/other")).rows[0]!.id;
+    await postEpisode(app, alice.token, "session", NAMED);
+    const { related } = (await claim(app, worker.token)).json();
+    const ids = related.map((f: { id: string }) => f.id);
+    expect(ids).toContain(ledger);
+    expect(ids).not.toContain(other);
+  });
+
+  it("a remember job and an asf_dialog name none", async () => {
+    await setCredential();
+    const flagged = await app.inject({
+      method: "POST",
+      url: "/v1/episodes",
+      headers: auth(alice.token),
+      payload: { kind: "turn", session_id: "s1", content: NAMED, metadata: { remember_request: true } },
+    });
+    expect(flagged.statusCode, flagged.body).toBe(201);
+    expect((await claim(app, worker.token)).json().episode.mentioned_repos).toEqual([]);
+    await pool.query(`insert into episodes (kind, content) values ('asf_dialog', $1)`, [NAMED]);
+    expect((await claim(app, worker.token)).json().episode.mentioned_repos).toEqual([]);
   });
 });
 

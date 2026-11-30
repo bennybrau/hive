@@ -1,0 +1,27 @@
+{
+  "id": "mention-two-repos",
+  "source": {
+    "synthetic": "written for distill-v9: a session naming two repos settles one decision for each"
+  },
+  "repo_key": null,
+  "mentioned_repos": [
+    "gh/fennel-labs/tidepool",
+    "gh/fennel-labs/lantern"
+  ],
+  "expected": [
+    {
+      "text": "Booking reminders go out by SMS, not email, 2 hours before the slot, because customers ignore email on the day.",
+      "kind": "decision",
+      "scope": "repo:gh/fennel-labs/tidepool",
+      "evidence": "reminders go out by SMS, not email, 2 hours before the slot, because customers ignore email on the day."
+    },
+    {
+      "text": "Search results are cached for 10 minutes at most, because studio owners edit their listings and expect to see the change.",
+      "kind": "decision",
+      "scope": "repo:gh/fennel-labs/lantern",
+      "evidence": "search results are cached for 10 minutes at most, because studio owners edit their listings and expect to see the change."
+    }
+  ],
+  "acceptable": [],
+  "notes": "SYNTHETIC. The session runs outside any repo and names tidepool and lantern; the user settles one rule for each, so one fact lands in each repo."
+}

@@ -2,11 +2,12 @@ import type pg from "pg";
 import type { Instance } from "./auth.js";
 import { toPgVector, type Embedder } from "./embed.js";
 import { ConflictError, contentHash, flagCorrection, initialStatus, normalizeText, type FactKind } from "./facts.js";
+import { knownRepoKeys, mentionedRepos } from "./mentions.js";
 
 /** A job that has been claimed this many times and fails (or its lease expires) again is given up on. */
 export const MAX_ATTEMPTS = 3;
 /** Sent with every claim so the worker and the stored result agree on which prompt produced the facts. */
-export const DISTILL_PROMPT_VERSION = "distill-v8";
+export const DISTILL_PROMPT_VERSION = "distill-v9";
 /** Cosine above which a distilled fact is "the same" as an existing one in its scope (anchor, don't insert). */
 const VECTOR_DUPE_MIN = 0.92;
 /** Cosine from which a fact anchored on the same quote in its scope is "the same" (a paraphrase of one decision). */
@@ -29,6 +30,8 @@ export interface DistillEpisode {
   remember_request: boolean;
   /** `personal:<user>` on a remember job (a scope its facts may also take), else null. */
   personal_scope: string | null;
+  /** Other repos the session or turn names (see episodeMentions): `repo:<key>` scopes its facts may also take. */
+  mentioned_repos: string[];
 }
 
 export interface DistilledFact {
@@ -268,12 +271,28 @@ export function exchangeFor(content: string, quote: string): { assistant: string
   return null;
 }
 
-/** The scopes an episode's facts may take: `global`, `repo:<key>` with a repo, `personal:<user>` with a user. */
-export function episodeScopes(repoKey: string | null, userId: string | null): string[] {
+/**
+ * The scopes an episode's facts may take: `global`, `repo:<key>` with a repo, `personal:<user>` with a user, and
+ * `repo:<key>` for each repo it names.
+ */
+export function episodeScopes(repoKey: string | null, userId: string | null, mentioned: string[] = []): string[] {
   const scopes = ["global"];
   if (repoKey) scopes.push(`repo:${repoKey}`);
   if (userId) scopes.push(`personal:${userId}`);
+  for (const key of mentioned) scopes.push(`repo:${key}`);
   return scopes;
+}
+
+/**
+ * The other repos a `session` or plain `turn` episode names, in what the distiller reads (its distill view), as
+ * mentionedRepos; none for any other job. The claim and the complete both work it out, so a worker can't widen it.
+ */
+export async function episodeMentions(
+  db: pg.Pool | pg.PoolClient,
+  ep: { kind: string; content: string; repo_key: string | null; remember: boolean },
+): Promise<string[]> {
+  if (ep.kind !== "session" && (ep.kind !== "turn" || ep.remember)) return [];
+  return mentionedRepos(distillView(ep.content), await knownRepoKeys(db), ep.repo_key);
 }
 
 /** The OR-ed keyword query of a fact's text (same shape as search.ts TSQUERY), on facts `f`. */
@@ -306,7 +325,7 @@ export async function claimJob(
       [MAX_ATTEMPTS],
     );
     let claimed: (DistillJob & { episode_id: string }) | undefined;
-    let episode: (DistillEpisode & { user_id: string | null }) | undefined;
+    let episode: (Omit<DistillEpisode, "mentioned_repos"> & { user_id: string | null }) | undefined;
     for (;;) {
       const { rows } = await client.query<DistillJob & { episode_id: string }>(
         `update distill_jobs
@@ -319,7 +338,7 @@ export async function claimJob(
       claimed = rows[0];
       if (!claimed) break;
       episode = (
-        await client.query<DistillEpisode & { user_id: string | null }>(
+        await client.query<Omit<DistillEpisode, "mentioned_repos"> & { user_id: string | null }>(
           `select e.id, e.kind, e.repo_key, e.content, e.user_id, ${REMEMBER_SQL} as remember_request,
                   case when ${REMEMBER_SQL} and e.user_id is not null then 'personal:' || e.user_id end as personal_scope
            from episodes e where e.id = $1`,
@@ -336,6 +355,7 @@ export async function claimJob(
         { created: [], anchored: [], skipped: "questions only" },
       ]);
     }
+    const mentioned = claimed && episode ? await episodeMentions(client, { ...episode, remember: episode.remember_request }) : [];
     let related: RelatedFact[] = [];
     if (claimed && episode && !episode.remember_request && episode.kind !== "asf_run") {
       related = (
@@ -346,7 +366,7 @@ export async function claimJob(
            order by case when e.embedding is not null then f.embedding <=> e.embedding end,
                     case when e.embedding is null then ts_rank(e.content_tsv, ${FACT_TSQUERY}) end desc, f.id
            limit $3`,
-          [episode.id, episodeScopes(episode.repo_key, episode.user_id), RELATED_MAX],
+          [episode.id, episodeScopes(episode.repo_key, episode.user_id, mentioned), RELATED_MAX],
         )
       ).rows;
     }
@@ -355,7 +375,8 @@ export async function claimJob(
     }
     await client.query("commit");
     if (!claimed || !episode) return null;
-    const { user_id: _, ...ep } = episode;
+    const { user_id: _, ...rest } = episode;
+    const ep: DistillEpisode = { ...rest, mentioned_repos: mentioned };
     // A remember job keeps its whole turn (its quote may come from anywhere in it); an asf_run has no user turns.
     if (!ep.remember_request && ep.kind !== "asf_run") ep.content = distillView(ep.content);
     return {
@@ -434,7 +455,9 @@ export async function completeJob(
     dropped: [],
     dropped_non_user_quote: 0,
   };
-  const allowed = new Set(episodeScopes(ep.repo_key, ep.user_id));
+  // Worked out again here: the worker's copy of the claim is not trusted.
+  const mentioned = new Set((await episodeMentions(pool, ep)).map((k) => `repo:${k}`));
+  const allowed = new Set([...episodeScopes(ep.repo_key, ep.user_id), ...mentioned]);
   const episodeText = normalizeText(ep.content);
   // A session fact must come from what the person said; a remember job keeps any quote from its turn, and an
   // asf_run record has no user turns.
@@ -575,7 +598,10 @@ export async function completeJob(
           `insert into facts (text, kind, scope, locus, origin, status, author_user_id, author_instance_id, content_hash, embedding, metadata)
            values ($1, $2, $3, $4, 'distilled', 'candidate', $5, $6, $7, $8::vector, $9)
            returning id`,
-          [f.text, f.kind, f.scope, f.locus ?? [], ep.user_id, job.author_instance_id, hash, vec, replaces ? { replaces } : {}],
+          [
+            f.text, f.kind, f.scope, f.locus ?? [], ep.user_id, job.author_instance_id, hash, vec,
+            { ...(replaces ? { replaces } : {}), ...(mentioned.has(f.scope) ? { scope_reason: "mentioned" } : {}) },
+          ],
         );
         factId = ins.rows[0]!.id;
         result.created.push(factId);

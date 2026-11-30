@@ -99,7 +99,7 @@ describe("enqueue", () => {
     const session = (await postEpisode(alice, "session")).json().episode;
     const turn = (await flag(alice)).json().episode;
     const first = (await claim()).json();
-    expect(first.episode).toEqual({ id: turn.id, kind: "turn", repo_key: REPO, content: TURN, remember_request: true, personal_scope: "personal:alice" });
+    expect(first.episode).toEqual({ id: turn.id, kind: "turn", repo_key: REPO, content: TURN, remember_request: true, personal_scope: "personal:alice", mentioned_repos: [] });
     const second = (await claim()).json();
     expect(second.episode).toMatchObject({ id: session.id, remember_request: false, personal_scope: null });
   });
