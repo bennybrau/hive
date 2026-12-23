@@ -203,7 +203,7 @@ export function repoRoutes(app: FastifyInstance, pool: pg.Pool, deps: RepoDeps):
          where f.status in ('active', 'candidate')
          group by 1
        )
-       select r.key, r.source, r.seen_via, r.clone_url as url, (r.token_enc is not null) as has_token, r.last_fetched_at,
+       select r.key, r.source, r.seen_via, r.registered_at, r.clone_url as url, (r.token_enc is not null) as has_token, r.last_fetched_at,
               r.local_path, r.remote_url, r.default_branch, r.last_ingested_sha, r.last_ingested_at,
               r.ingest_summary, r.ingest_error,
               (select count(*)::int from doc_files d where d.repo_key = r.key and d.status = 'indexed') as docs,

@@ -304,6 +304,8 @@ describe("GET /v1/repos, DELETE, home and status", () => {
         facts_active: 1, facts_candidate: 1, records: 2, docs: 0, commits: 0,
       }),
     ]);
+    const [row] = await repoRows();
+    expect(repos[0].registered_at).toBe(row.registered_at.toISOString());
   });
 
   it("DELETE on a seen repo removes only the row; facts and episodes stay", async () => {
@@ -345,7 +347,9 @@ describe("indexing a seen repo upgrades the row in place", () => {
     const [before] = await repoRows();
     const res = await inject(curator.token, "POST", "/v1/repos", { url: `file://${bare}`, key: SEEN });
     expect(res.statusCode, res.body).toBe(201);
-    const [after] = await repoRows();
+    const rows = await repoRows();
+    expect(rows).toHaveLength(1);
+    const [after] = rows;
     expect(after).toMatchObject({ key: SEEN, source: "url", seen_via: null, clone_url: `file://${bare}`, registered_at: before.registered_at });
     expect(after.local_path).toBe(path.join(clonesRoot, SEEN));
   });

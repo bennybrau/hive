@@ -6,10 +6,10 @@ const SHA = "0123456789abcdef0123456789abcdef01234567";
 
 function repo(key: string, over: Partial<Repo> = {}): Repo {
   return {
-    key, source: "path", url: null, has_token: false, last_fetched_at: null,
+    key, source: "path", seen_via: null, registered_at: new Date(Date.now() - 30 * 86400_000).toISOString(), url: null, has_token: false, last_fetched_at: null,
     host_path: `/Users/jon/dev/${key.split("/").at(-1)}`, remote_url: null, default_branch: "main",
     last_ingested_sha: SHA, last_ingested_at: new Date(Date.now() - 3 * 3600_000).toISOString(), ingest_error: null,
-    docs: 12, chunks: 80, commits: 300,
+    docs: 12, chunks: 80, commits: 300, facts_active: 0, facts_candidate: 0, records: 0,
     anchors: { verified: 4, drifted: 1, missing: 2, unverifiable_here: 0, unverified: 3 },
     ...over,
   };
@@ -37,7 +37,7 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
   if (url.pathname === "/v1/repos/files") return json({ files });
   if (url.pathname === "/v1/repos/ingest") return ingest();
   if (String(input) === "/v1/repos/gh%2Facme%2Fproj/token") return token();
-  if (String(input) === "/v1/repos/gh%2Facme%2Fproj") return remove();
+  if (String(input) === "/v1/repos/gh%2Facme%2Fproj" || String(input) === "/v1/repos/gh%2Facme%2Fseen") return remove();
   return json({ error: "not found" }, 404);
 });
 const calls = (path: string) => fetchMock.mock.calls.filter(([u]) => new URL(String(u), "http://hive").pathname === path);
@@ -145,13 +145,6 @@ describe("repos view", () => {
     repos = [];
     render(<Repos role="member" />);
     expect((await screen.findByRole("heading", { name: "No repos yet" })).parentElement!.textContent).toContain("pointing Hive at its checkout");
-  });
-
-  it("leaves out seen repos (not indexed) for now", async () => {
-    repos = [...repos, repo("gh/acme/seen", { source: "seen", host_path: null, last_ingested_at: null, last_ingested_sha: null })];
-    render(<Repos role="member" />);
-    await screen.findByRole("heading", { name: "gh/acme/proj" });
-    expect(item("gh/acme/seen")).toBeNull();
   });
 
   it("members don't get a Read again now button", async () => {
@@ -308,6 +301,143 @@ describe("sources by URL", () => {
     expect(screen.queryByRole("heading", { name: "Add by URL" })).toBeNull();
     expect(screen.queryByLabelText("GitHub URL")).toBeNull();
     expect(screen.queryByRole("button", { name: "Replace token" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+  });
+});
+
+const seen = (key: string, over: Partial<Repo> = {}) =>
+  repo(key, {
+    source: "seen", seen_via: "asf", registered_at: new Date(Date.now() - 2 * 86400_000).toISOString(), host_path: null,
+    default_branch: null, last_ingested_at: null, last_ingested_sha: null, docs: 0, chunks: 0, commits: 0,
+    facts_active: 3, facts_candidate: 1, records: 5,
+    anchors: { verified: 0, drifted: 0, missing: 0, unverifiable_here: 0, unverified: 0 },
+    ...over,
+  });
+const seenHeading = () => screen.queryByRole("heading", { name: "Known, not indexed" });
+
+describe("known, not indexed", () => {
+  it("lists seen repos apart: where Hive first heard of them, when, and their facts and records", async () => {
+    repos = [...repos, seen("gh/acme/seen")];
+    render(<Repos role="member" />);
+    const heading = await screen.findByRole("heading", { name: "Known, not indexed" });
+    const line = item("gh/acme/seen");
+    expect(heading.closest("section")!.contains(line)).toBe(true);
+    expect(heading.closest("section")!.contains(item("gh/acme/proj"))).toBe(false);
+    expect(within(line).getByRole("heading", { name: "gh/acme/seen" })).toBeTruthy();
+    expect(within(line).getByText("First heard of from a factory run")).toBeTruthy();
+    expect(within(line).getByText("2 days ago").tagName).toBe("TIME");
+    expect(within(line).getByText("3 facts, 1 more waiting for review, 5 factory records")).toBeTruthy();
+    expect(within(line).queryByLabelText("Anchor health")).toBeNull();
+    expect(within(line).queryByRole("button", { name: "Files not indexed" })).toBeNull();
+  });
+
+  it("shows no heading when no repo is only seen, and No repos yet when every repo is", async () => {
+    render(<Repos role="member" />);
+    await screen.findByRole("heading", { name: "gh/acme/proj" });
+    expect(seenHeading()).toBeNull();
+    cleanup();
+    repos = [seen("gh/acme/seen")];
+    render(<Repos role="member" />);
+    await screen.findByRole("heading", { name: "Known, not indexed" });
+    expect(screen.getByRole("heading", { name: "No repos yet" })).toBeTruthy();
+  });
+
+  it.each([
+    ["asf", "a factory run"],
+    ["agent", "an agent's session"],
+    ["fact", "a saved fact"],
+    ["curator", "a curator"],
+  ] as const)("says it first heard of it from %s as %s", async (via, label) => {
+    repos = [seen("gh/acme/seen", { seen_via: via })];
+    render(<Repos role="member" />);
+    await screen.findByRole("heading", { name: "gh/acme/seen" });
+    expect(within(item("gh/acme/seen")).getByText(`First heard of from ${label}`)).toBeTruthy();
+  });
+
+  it("Index it opens the form under the line with the URL and the seen key; the POST keeps the key, then a refetch", async () => {
+    repos = [...repos, seen("gh/acme/seen", { remote_url: "https://github.com/acme/renamed" })];
+    render(<Repos role="curator" />);
+    await screen.findByRole("heading", { name: "gh/acme/seen" });
+    const line = item("gh/acme/seen");
+    const toggle = within(line).getByRole("button", { name: "Index it" });
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    const f = within(within(line).getByRole("heading", { name: "Index gh/acme/seen by URL" }).closest("form") as HTMLElement);
+    expect((f.getByLabelText("GitHub URL") as HTMLInputElement).value).toBe("https://github.com/acme/renamed");
+    expect((f.getByLabelText("Key (optional)") as HTMLInputElement).value).toBe("gh/acme/seen");
+    fireEvent.click(f.getByRole("button", { name: "Cancel" }));
+    expect(within(line).queryByLabelText("GitHub URL")).toBeNull();
+
+    fireEvent.click(toggle);
+    repos = [repo("gh/acme/seen", URL_REPO), ...repos.filter((r) => r.source !== "seen")];
+    fireEvent.click(within(line).getByRole("button", { name: "Add repo" }));
+    await waitFor(() => expect(seenHeading()).toBeNull());
+    expect(sent("/v1/repos", 1)).toEqual({ url: "https://github.com/acme/renamed", key: "gh/acme/seen" });
+    expect(calls("/v1/repos").filter(([, init]) => init?.method !== "POST")).toHaveLength(2);
+    expect(screen.getByRole("heading", { name: "gh/acme/seen" })).toBeTruthy();
+  });
+
+  it("Index it builds the URL from a gh/ key, and leaves it empty for any other key without a GitHub remote", async () => {
+    repos = [seen("gh/acme/seen", { remote_url: "git@github.com:acme/seen.git" }), seen("local/notes")];
+    render(<Repos role="curator" />);
+    await screen.findByRole("heading", { name: "gh/acme/seen" });
+    for (const [key, url] of [["gh/acme/seen", "https://github.com/acme/seen"], ["local/notes", ""]] as const) {
+      const line = item(key);
+      fireEvent.click(within(line).getByRole("button", { name: "Index it" }));
+      expect((within(line).getByLabelText("GitHub URL") as HTMLInputElement).value).toBe(url);
+      expect((within(line).getByLabelText("Key (optional)") as HTMLInputElement).value).toBe(key);
+    }
+  });
+
+  it("asks in the line before removing; Cancel sends nothing, Yes deletes and refetches", async () => {
+    repos = [...repos, seen("gh/acme/seen")];
+    render(<Repos role="curator" />);
+    await screen.findByRole("heading", { name: "gh/acme/seen" });
+    const line = item("gh/acme/seen");
+    fireEvent.click(within(line).getByRole("button", { name: "Remove" }));
+    expect(within(line).getByText("Remove gh/acme/seen? The Hive stops listing it; its facts and records are kept.")).toBeTruthy();
+    expect(within(line).queryByRole("button", { name: "Index it" })).toBeNull();
+    fireEvent.click(within(line).getByRole("button", { name: "Cancel" }));
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(false);
+
+    fireEvent.click(within(line).getByRole("button", { name: "Remove" }));
+    const yes = within(line).getByRole("button", { name: "Yes" });
+    expect(yes.className).toBe("danger");
+    repos = repos.filter((r) => r.source !== "seen");
+    fireEvent.click(yes);
+    await waitFor(() => expect(item("gh/acme/seen")).toBeNull());
+    expect(seenHeading()).toBeNull();
+    const del = fetchMock.mock.calls.filter(([, init]) => init?.method === "DELETE");
+    expect(del.map(([u]) => String(u))).toEqual(["/v1/repos/gh%2Facme%2Fseen"]);
+  });
+
+  it.each([
+    [{ facts_active: 1, facts_candidate: 0, records: 1 }, "1 fact, 1 factory record"],
+    [{ facts_active: 0, facts_candidate: 1, records: 0 }, "0 facts, 1 waiting for review, 0 factory records"],
+  ])("counts %o as %s", async (counts, text) => {
+    repos = [seen("gh/acme/seen", counts)];
+    render(<Repos role="member" />);
+    await screen.findByRole("heading", { name: "gh/acme/seen" });
+    expect(within(item("gh/acme/seen")).getByText(text)).toBeTruthy();
+  });
+
+  it("says why when a remove fails, and keeps the line", async () => {
+    repos = [seen("gh/acme/seen")];
+    remove = () => json({ error: "no such repo" }, 404);
+    render(<Repos role="curator" />);
+    await screen.findByRole("heading", { name: "gh/acme/seen" });
+    const line = item("gh/acme/seen");
+    fireEvent.click(within(line).getByRole("button", { name: "Remove" }));
+    fireEvent.click(within(line).getByRole("button", { name: "Yes" }));
+    expect((await within(line).findByRole("alert")).textContent).toBe("no such repo");
+    expect(within(line).getByRole("button", { name: "Remove" })).toBeTruthy();
+  });
+
+  it("members see seen repos but no Index it or Remove", async () => {
+    repos = [seen("gh/acme/seen")];
+    render(<Repos role="member" />);
+    await screen.findByRole("heading", { name: "gh/acme/seen" });
+    expect(screen.queryByRole("button", { name: "Index it" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
   });
 });

@@ -261,8 +261,21 @@ for a one-line explanation):
   **Reading…** while a read is running. When done it shows a summary: docs indexed, unchanged and removed, new
   commits, and how many quotes still match after re-checking them all.
 
-A curator adds a repo by pointing Hive at its checkout; for now that's done through the API (`POST /v1/repos`), not
-in the dashboard. With no repos yet, the page says so.
+A curator adds a repo by its GitHub URL with **Add by URL** at the top of the page, or by pointing Hive at its
+checkout through the API (`POST /v1/repos`). With no repos indexed yet, the page says so.
+
+### Known, not indexed
+
+A repo becomes known the first time something writes about it: a factory run, an agent's session, a saved fact or
+a curator. Until someone indexes it, it is listed under **Known, not indexed**, below the indexed repos (the heading
+only shows when there is one). Each line shows its key, **First heard of from …** and when, how many facts
+it has, how many more are waiting for review, and how many factory records.
+
+- **Index it** (curators): opens the URL form under the line, with the GitHub URL filled in when Hive can tell it
+  (otherwise it is empty) and the key set to the repo's key, so the repo keeps its facts and records. Add a token
+  for a private repo. The repo then moves up to the indexed list; the next sync, or **Read again now**, reads it.
+- **Remove** (curators): asks first, in the line. The Hive stops listing the repo; its facts and records are kept,
+  and the next write about it makes it known again.
 
 ## Review
 

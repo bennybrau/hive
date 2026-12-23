@@ -558,7 +558,8 @@ checkout (a cloud box).
   transaction; facts and episodes stay. A URL repo's clone directory is removed too (only if it is inside
   `HIVE_CLONES_ROOT`); a path repo's directory is never touched. A seen repo has only its row (and team links) to go;
   the next write about it makes it known again. `404` for an unknown key.
-- `GET /v1/repos` — every repo with `source` (`path | url | seen`), `seen_via` (seen repos; `null` otherwise), `url`
+- `GET /v1/repos` — every repo with `source` (`path | url | seen`), `seen_via` (seen repos; `null` otherwise),
+  `registered_at` (for a seen repo, when it was first seen), `url`
   (URL repos), `has_token`, `last_fetched_at`, `host_path` (path repos; `null` for URL and seen repos), last ingested
   sha/time, `ingest_summary`, `ingest_error`, counts of indexed docs, chunks and commits, `facts_active` and
   `facts_candidate` (facts in `repo:<key>`), `records` (its `asf_run` and `asf_dialog` episodes), and `anchors: {verified, drifted, missing, unverifiable_here, unverified}`:
