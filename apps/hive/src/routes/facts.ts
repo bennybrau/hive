@@ -16,6 +16,7 @@ import {
   type CurateInput,
   type Fact,
 } from "../facts.js";
+import { resolveRepoKey, resolveScopeKey } from "../repo-known.js";
 import { readableScopes, resolveScope, ScopeError, ScopeForbidden, ScopeNotFound } from "../scope.js";
 import { sourceOf, type SourceColumns } from "../source.js";
 import { labelFor, TEAM_KEY_PATTERN } from "../teams.js";
@@ -60,7 +61,8 @@ export interface CreateBody {
  * SupersedeError for a bad supersedes.
  */
 export async function remember(pool: pg.Pool, who: Instance, b: CreateBody, onWrite: () => void): Promise<{ fact: Fact; deduped: boolean }> {
-  const scope = await resolveScope(pool, b.scope, who, { repoKey: b.repo_key, team: b.team });
+  // read-only here, so the content hash is the stored key's; createFact makes the repo known only if the fact commits
+  const scope = await resolveScopeKey(pool, await resolveScope(pool, b.scope, who, { repoKey: b.repo_key, team: b.team }));
   const res = await createFact(
     pool,
     { text: b.text, kind: b.kind, scope, origin: "authored", locus: b.locus, anchors: b.anchors, supersedes: b.supersedes },
@@ -130,7 +132,10 @@ export function factRoutes(app: FastifyInstance, pool: pg.Pool, onWrite: () => v
     },
     async (req) => {
       const who = req.instance!;
-      const qs = req.query;
+      const qs = { ...req.query };
+      // a repo key in another letter case reads the stored one
+      if (qs.repo_key) qs.repo_key = await resolveRepoKey(pool, qs.repo_key);
+      if (qs.scope) qs.scope = await resolveScopeKey(pool, qs.scope);
       const [scopeSql, params] = readableScopes(who, qs.repo_key, 1);
       const where = [scopeSql];
       const add = (sql: string, v: unknown) => {
@@ -175,7 +180,8 @@ export function factRoutes(app: FastifyInstance, pool: pg.Pool, onWrite: () => v
     async (req, reply) => {
       const who = req.instance!;
       if (who.role !== "curator") return reply.code(403).send({ error: "only a curator can list stale facts" });
-      const [scopeSql, params] = readableScopes(who, req.query.repo_key, 1);
+      const repoKey = req.query.repo_key && (await resolveRepoKey(pool, req.query.repo_key));
+      const [scopeSql, params] = readableScopes(who, repoKey, 1);
       const limit = req.query.limit ?? 50;
       params.push(limit + 1, req.query.offset ?? 0);
       const { rows } = await pool.query<Fact>(

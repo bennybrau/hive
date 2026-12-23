@@ -61,6 +61,9 @@ delete from reviews where fact_id in (select id from e2e_facts);
 delete from facts where id in (select id from e2e_facts);
 commit;
 SQL
+  # A write to a repo scope makes the repo known (a seen row); the stale facts' throwaway repo goes with them.
+  [ -z "${stale_marker:-}" ] \
+    || psql_ -c "delete from repos where source = 'seen' and key = 'e2e/stale-${stale_marker}'" || status=1
   for key in $(psql_ -c "select key from teams where key like 'e2e-%${run}%'"); do
     curl -fsS -o /dev/null -X DELETE -H "authorization: Bearer $HIVE_E2E_CURATOR_TOKEN" "$URL/v1/teams/$key" \
       || { echo "cleanup: couldn't delete team $key" >&2; status=1; }

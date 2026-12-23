@@ -107,10 +107,10 @@ describe("POST /v1/episodes kind=asf_run", () => {
     expect((await postRun({ ref: "run_2", metadata: { merged_at: "2026-11-01T12:00" } })).statusCode).toBe(201);
   });
 
-  it("400 for an unregistered repo or a missing ref; 413 over 200 KiB", async () => {
-    const unknown = await postRun({ repo_key: "gh/acme/nope" });
-    expect(unknown.statusCode).toBe(400);
-    expect(unknown.json().error).toBe("unknown repo_key");
+  it("400 for a malformed repo_key or a missing ref; 413 over 200 KiB", async () => {
+    const malformed = await postRun({ repo_key: "no slash" });
+    expect(malformed.statusCode).toBe(400);
+    expect(malformed.json().error).toBe("invalid repo_key");
     expect((await post(curator.token, { kind: "asf_run", repo_key: REPO, content: RUN })).statusCode).toBe(400);
     expect((await postRun({ ref: "" })).statusCode).toBe(400);
     expect((await postRun({ ref: "  " })).statusCode).toBe(400);

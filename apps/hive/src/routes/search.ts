@@ -1,6 +1,7 @@
 import type { FastifyBaseLogger, FastifyInstance } from "fastify";
 import type { Instance } from "../auth.js";
 import { recordUse } from "../facts.js";
+import { resolveRepoKey } from "../repo-known.js";
 import { resolveAlsoRepos, ScopeError } from "../scope.js";
 import { embedQuery, searchDocs, searchEpisodes, searchFacts, type FactHit, type SearchDeps, type TextHit } from "../search.js";
 import { labelFor, teamPreference, type LevelLabel } from "../teams.js";
@@ -38,8 +39,9 @@ export async function recall(
   opts: { q: string; repoKey?: string; alsoRepos?: string[]; k: number; minSimilarity?: number; changedPaths?: string[] },
   log: FastifyBaseLogger,
 ): Promise<RecallResult> {
-  const repos = await repoKeysOf(deps, opts.repoKey, opts.alsoRepos);
-  const [qvec, ownTeamKeys] = await Promise.all([embedQuery(deps.embedder, opts.q), teamPreference(deps.pool, who, opts.repoKey)]);
+  const repoKey = opts.repoKey && (await resolveRepoKey(deps.pool, opts.repoKey));
+  const repos = await repoKeysOf(deps, repoKey, opts.alsoRepos);
+  const [qvec, ownTeamKeys] = await Promise.all([embedQuery(deps.embedder, opts.q), teamPreference(deps.pool, who, repoKey)]);
   const facts = await searchFacts(deps, who, {
     q: opts.q, repoKeys: repos.repoKeys, k: opts.k, statuses: ["active"], qvec, minSimilarity: opts.minSimilarity, changedPaths: opts.changedPaths,
     ownTeamKeys,
@@ -47,7 +49,7 @@ export async function recall(
   await recordUse(deps.pool, facts.map((f) => f.id), log);
   return {
     mode: qvec ? "hybrid" : "keyword", ...(repos.unknown ? { unknown_repos: repos.unknown } : {}),
-    facts: await labelFor(deps.pool, who, opts.repoKey, facts),
+    facts: await labelFor(deps.pool, who, repoKey, facts),
   };
 }
 
@@ -62,9 +64,10 @@ export async function search(
   opts: { q: string; sources: Source[]; repoKey?: string; alsoRepos?: string[]; k: number; includeCandidates?: boolean },
 ): Promise<SearchResult> {
   const { q, sources, k } = opts;
-  const repos = await repoKeysOf(deps, opts.repoKey, opts.alsoRepos);
+  const repoKey = opts.repoKey && (await resolveRepoKey(deps.pool, opts.repoKey));
+  const repos = await repoKeysOf(deps, repoKey, opts.alsoRepos);
   const { repoKeys } = repos;
-  const [qvec, ownTeamKeys] = await Promise.all([embedQuery(deps.embedder, q), teamPreference(deps.pool, who, opts.repoKey)]);
+  const [qvec, ownTeamKeys] = await Promise.all([embedQuery(deps.embedder, q), teamPreference(deps.pool, who, repoKey)]);
   const statuses = opts.includeCandidates ? ["active", "candidate"] : ["active"];
   const [facts, conversation, history, commit, doc] = await Promise.all([
     sources.includes("fact") ? searchFacts(deps, who, { q, repoKeys, k, statuses, qvec, ownTeamKeys }) : [],
@@ -76,7 +79,7 @@ export async function search(
   const text: TextHit[] = [...conversation, ...history, ...commit, ...doc].sort((a, b) => b.score - a.score).slice(0, k);
   return {
     mode: qvec ? "hybrid" : "keyword", ...(repos.unknown ? { unknown_repos: repos.unknown } : {}),
-    facts: await labelFor(deps.pool, who, opts.repoKey, facts), results: text,
+    facts: await labelFor(deps.pool, who, repoKey, facts), results: text,
   };
 }
 

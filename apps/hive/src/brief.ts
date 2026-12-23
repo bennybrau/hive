@@ -7,6 +7,7 @@
 import type { Instance } from "./auth.js";
 import { FACT_COLUMNS, type Fact } from "./facts.js";
 import { bestPlaybook, trimPlaybook, type BriefPlaybook } from "./playbooks.js";
+import { resolveRepoKey } from "./repo-known.js";
 import { readableScopes, resolveAlsoRepos } from "./scope.js";
 import { embedQuery, HEADLINE, overlaps, searchDocs, searchFacts, TSQUERY, type SearchDeps } from "./search.js";
 import { labelFor, preferenceSteps, teamPreference, type LevelLabel } from "./teams.js";
@@ -65,7 +66,7 @@ export interface BriefTest {
 export interface Brief {
   repo_key: string;
   repo_indexed: boolean;
-  /** also_repos that aren't registered, so weren't read; only when also_repos was sent. */
+  /** also_repos the Hive doesn't know (no repo row, not even seen), so weren't read; only when also_repos was sent. */
   unknown_repos?: string[];
   mode: "hybrid" | "keyword";
   terms: string[];
@@ -322,7 +323,9 @@ export async function buildBrief(deps: SearchDeps, who: Instance, opts: BriefOpt
  * similarity search found it too (else every convention would look used on every brief).
  */
 export async function briefWithUse(deps: SearchDeps, who: Instance, opts: BriefOpts): Promise<{ brief: Brief; usedIds: string[] }> {
-  const { task, repoKey, budgetTokens } = opts;
+  const { task, budgetTokens } = opts;
+  // a key in another letter case reads (and answers with) the stored one
+  const repoKey = await resolveRepoKey(deps.pool, opts.repoKey);
   const changedPaths = opts.changedPaths.filter(Boolean);
   const also = opts.alsoRepos ? await resolveAlsoRepos(deps.pool, repoKey, opts.alsoRepos) : null;
   const extra = also?.known ?? [];
@@ -332,9 +335,12 @@ export async function briefWithUse(deps: SearchDeps, who: Instance, opts: BriefO
   const standingIds = new Set(standing.map((f) => f.id));
   // standing rules don't take the similarity facts' slots: look as many deeper, then cut back to FACTS_K without them
   const factOpts = { q: task, k: FACTS_K + standing.length, statuses: ["active"], qvec, minSimilarity: BRIEF_MIN_SIMILARITY, changedPaths, ownTeamKeys };
-  const [terms, registered, allFactHits, allMainFactHits, matched] = await Promise.all([
+  const [terms, repo, allFactHits, allMainFactHits, matched] = await Promise.all([
     taskTerms(deps, task),
-    deps.pool.query("select 1 from repos where key = $1", [repoKey]).then((r) => (r.rowCount ?? 0) > 0),
+    // known: a repo row (seen or registered); indexed: it has a checkout, so docs and code
+    deps.pool
+      .query<{ indexed: boolean }>("select local_path is not null as indexed from repos where key = $1", [repoKey])
+      .then((r) => ({ known: !!r.rows[0], indexed: !!r.rows[0]?.indexed })),
     searchFacts(deps, who, { ...factOpts, repoKeys }),
     // with extra repos, the main repo's own top facts too, so the extra repos' can't push them out of the top k
     extra.length ? searchFacts(deps, who, { ...factOpts, repoKeys: [repoKey] }) : [],
@@ -353,18 +359,20 @@ export async function briefWithUse(deps: SearchDeps, who: Instance, opts: BriefO
   const otherLocations: BriefLocation[] = [];
   const otherRuns: BriefRun[] = [];
   const extraLocations = await Promise.all(extra.map((k) => repoLocations(deps, k, task, terms, qvec)));
-  if (registered) {
-    locations = await repoLocations(deps, repoKey, task, terms, qvec);
+  if (repo.known) {
+    if (repo.indexed) locations = await repoLocations(deps, repoKey, task, terms, qvec);
     const locPaths = locations.map((l) => l.path);
     const [testRows, related] = await Promise.all([
-      deps.pool.query<{ path: string }>("select path from repo_files where repo_key = $1 and path ~* '(test|spec)'", [repoKey]),
+      repo.indexed
+        ? deps.pool.query<{ path: string }>("select path from repo_files where repo_key = $1 and path ~* '(test|spec)'", [repoKey])
+        : { rows: [] },
       relatedRuns(deps, repoKey, task, [...new Set([...locPaths, ...changedPaths])]),
     ]);
     tests = nearbyTests(testRows.rows.map((r) => r.path), locPaths);
     locations = tag(locations, repoKey);
     runs = tag(related, repoKey);
   }
-  if (registered || extra.length) {
+  if (repo.known || extra.length) {
     const extraRuns = await Promise.all(extra.map((k, i) => relatedRuns(deps, k, task, extraLocations[i]!.map((l) => l.path))));
     const allPaths = [...locations, ...extraLocations.flat()].map((l) => l.path);
     gotchas = await overlappingGotchas(deps, who, repoKeys, [...allPaths, ...changedPaths], ownTeamKeys);
@@ -444,7 +452,7 @@ export async function briefWithUse(deps: SearchDeps, who: Instance, opts: BriefO
   const usedIds = labelled.filter((f) => !f.standing || hitIds.has(f.id)).map((f) => f.id);
   const brief: Brief = {
     repo_key: repoKey,
-    repo_indexed: registered,
+    repo_indexed: repo.indexed,
     ...(also ? { unknown_repos: also.unknown } : {}),
     mode: qvec ? "hybrid" : "keyword",
     terms,

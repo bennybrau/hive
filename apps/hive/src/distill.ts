@@ -3,6 +3,7 @@ import type { Instance } from "./auth.js";
 import { toPgVector, type Embedder } from "./embed.js";
 import { ConflictError, contentHash, flagCorrection, initialStatus, normalizeText, type FactKind } from "./facts.js";
 import { knownRepoKeys, mentionedRepos } from "./mentions.js";
+import { ensureScopeKnown } from "./repo-known.js";
 
 /** A job that has been claimed this many times and fails (or its lease expires) again is given up on. */
 export const MAX_ATTEMPTS = 3;
@@ -525,7 +526,8 @@ export async function completeJob(
     assertOwned(job, worker);
 
     for (let i = 0; i < kept.length; i++) {
-      const f = kept[i]!;
+      // A repo:<key> scope makes the repo known, under the existing key's letter case.
+      const f = { ...kept[i]!, scope: await ensureScopeKnown(client, kept[i]!.scope, "fact") };
       const vec = vectors[i]!;
       const hash = contentHash(f.text, f.scope);
       // Facts created earlier in this batch are visible here, so an in-batch dupe anchors to them.

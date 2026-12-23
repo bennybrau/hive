@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type pg from "pg";
 import type { Instance } from "./auth.js";
+import { ensureRepoKnown, ensureScopeKnown } from "./repo-known.js";
 import { readableScopes, ScopeError, ScopeNotFound } from "./scope.js";
 
 export const FACT_KINDS = ["decision", "invariant", "gotcha", "preference", "convention", "system"] as const;
@@ -175,6 +176,8 @@ export async function createFact(
         [fact.id, author.user_id],
       );
     }
+    // a fact written there makes its repo known; in this transaction, so a refused fact leaves no row
+    if (input.scope.startsWith("repo:")) await ensureRepoKnown(client, input.scope.slice(5), { via: "fact" });
     await client.query("commit");
     return { fact, deduped: false };
   } catch (err) {
@@ -243,7 +246,8 @@ export interface ReviewInput {
 const REPO_LEVEL = /^repo:\S{1,200}$/;
 
 /**
- * Where a curator puts a fact: `current` when none is asked for, global, an existing team:<key>, any repo:<key> or,
+ * Where a curator puts a fact: `current` when none is asked for, global, an existing team:<key>, any repo:<key> (made
+ * known, under the existing key's letter case: ensureScopeKnown) or,
  * with opts.personal, their own personal scope ("personal" or "personal:<own id>"). ScopeNotFound = no such team,
  * ScopeError = anything else.
  */
@@ -262,7 +266,7 @@ async function levelTarget(
     if (!rowCount) throw new ScopeNotFound(`no such team ${JSON.stringify(key)}`);
     return requested;
   }
-  if (REPO_LEVEL.test(requested)) return requested;
+  if (REPO_LEVEL.test(requested)) return ensureScopeKnown(client, requested, "curator");
   const own = `personal:${curator.user_id}`;
   if (opts.personal && (requested === "personal" || requested === own)) return own;
   throw new ScopeError(

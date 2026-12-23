@@ -61,7 +61,8 @@ Facts have a **level**:
 
 - **Just me** (personal): only you. Nobody else, curators included, is ever shown your personal facts.
 - **Repo**, **Team** and **Everyone** (organisation): shared. Any connected Hermes can read them; a team is
-  where its members' Hermes looks first, not a wall.
+  where its members' Hermes looks first, not a wall. A repo needs no setup to hold facts: the Hive knows it from the
+  first fact or session about it. The person running the Hive registers a repo only so its docs and code are indexed.
 
 How a fact gets in:
 

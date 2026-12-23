@@ -7,6 +7,7 @@ import type { Instance } from "./auth.js";
 import type { Brief } from "./brief.js";
 import { FACT_KINDS, SupersedeError } from "./facts.js";
 import { repoKeyFromRemote } from "./repo-key.js";
+import { resolveRepoKey } from "./repo-known.js";
 import { brief } from "./routes/brief.js";
 import { remember } from "./routes/facts.js";
 import { parseSources, recall, search, SOURCES, type SearchResult } from "./routes/search.js";
@@ -128,7 +129,8 @@ async function resolveRepo(deps: McpDeps, args: { remote_url?: string; repo_key?
     if (!repoKey) notes.push(`Note: could not read a repo key from remote_url ${JSON.stringify(args.remote_url)}.`);
   }
   if (repoKey) {
-    const { rowCount } = await deps.search.pool.query("select 1 from repos where key = $1", [repoKey]);
+    repoKey = await resolveRepoKey(deps.search.pool, repoKey);
+    const { rowCount } = await deps.search.pool.query("select 1 from repos where key = $1 and local_path is not null", [repoKey]);
     if (!rowCount) notes.push(`Note: ${repoKey} is not a registered repo, so it has no indexed docs or commits.`);
   }
   return { repoKey, notes };

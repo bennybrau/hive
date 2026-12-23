@@ -104,9 +104,10 @@ on Hive's home page. The **Review** page is where candidates will show up.
 
 ### 4. Add your repositories
 
-In the dashboard, go to **Repos → Add by URL** and add every GitHub repository your agents work on (add an access
-token for private ones). Hive reads their docs and commits so agents can search them. ASF's runs are only
-accepted for repos Hive knows, so add those first.
+Hive learns about a repository the first time something writes about it (an ASF run, an agent's session, a fact
+saved for it), so facts and run records need no setup. Adding a repository is only for indexing its docs and code:
+in the dashboard, go to **Repos → Add by URL** and add the GitHub repositories whose docs and commits agents should
+search (add an access token for private ones).
 
 ### 5. Connect your agents
 

@@ -193,7 +193,7 @@ A team is `{key, name, created_at, members: [{user_id, role}], repos: [repo_key]
   `user_id` need not have a token yet.
 - `DELETE /v1/teams/:key/members/:user_id` → `{team}`. 404 if they aren't in the team.
 - `PUT /v1/teams/:key/repos/:repo_key` → `{team}` (URL-encode the `/` in the key). 404 `{error: "unknown repo"}` if
-  the repo isn't registered. Idempotent.
+  the repo isn't known (registered or seen). Idempotent.
 - `DELETE /v1/teams/:key/repos/:repo_key` → `{team}`. 404 if the team doesn't list it.
 - An unknown team is a 404 on every team route.
 
@@ -398,9 +398,13 @@ an expired lease puts it back in the queue, and after 3 attempts (expired or fai
   by the same instance that names exactly one `active` fact you can read (as above) is flagged as corrected
   (`metadata.correction` with `candidate_id: null` and `text` = this turn's first `user: ` turn, prefix removed). A
   failure here is logged and the turn still gets its 201.
+  A `repo_key` makes that repo **known** (see Repos: a `seen` row, `seen_via: asf` for `asf_run` / `asf_dialog`,
+  `agent` for `turn` / `session`) the first time it is written; no registration needed. When a repo already exists
+  under the same key in another letter case (`gh/Acme/Api` vs `gh/acme/api`), the episode is stored under the existing
+  key. A `turn` or `session` whose `repo_key` isn't repo-key shaped is stored as sent and makes no repo.
   `asf_run` is a software-factory run record: the approved plan plus the review of the finished work, sent once its PR
-  is merged. It is not distilled; it is found by `history` search and listed in briefs. It needs `repo_key` (a
-  registered repo: `400 unknown repo_key` otherwise), a non-empty `ref` (the run id), at most 200 KiB of content in
+  is merged. It is not distilled; it is found by `history` search and listed in briefs. It needs `repo_key` (repo-key
+  shaped, like `gh/owner/name`: `400 invalid repo_key` otherwise), a non-empty `ref` (the run id), at most 200 KiB of content in
   UTF-8 bytes (`413` over that), and `metadata: {merged_at, pr_url?, title?, paths?}`: `merged_at` an ISO time
   (`400 asf_run needs metadata.merged_at` without it, 400 if unparseable), `pr_url` and `title` strings, `paths` the
   repo-relative files the run changed (strings, at most 500). It is keyed by `(repo_key, ref)`: posting the same run
@@ -409,7 +413,7 @@ an expired lease puts it back in the queue, and after 3 attempts (expired or fai
   `asf_dialog` is what a person said to the software factory: their note on a plan at a gate, or their answer to a
   question it asked, after the factory's text (`assistant: ...` then `user: ...`). It is distilled like a session (a
   priority-0 job on insert; a fact must quote a `user:` line), found by `history` search, and not listed in briefs.
-  It needs `repo_key` (a registered repo: `400 unknown repo_key` otherwise), a non-blank `ref` (which run and gate or
+  It needs `repo_key` (repo-key shaped: `400 invalid repo_key` otherwise), a non-blank `ref` (which run and gate or
   question; any string), content with a line starting `user: `, and `metadata.author` (a non-empty string: who wrote
   the note); 400 otherwise, `413` over 200 KiB of UTF-8 content. `session_id` is optional. It is keyed by
   `(repo_key, ref)`: posting it again returns `200 {episode, deduped:true}` with the stored episode and changes
@@ -474,7 +478,9 @@ an expired lease puts it back in the queue, and after 3 attempts (expired or fai
     fit (with `also_repos`, into the main repo's share); it and the ones after it are counted in `dropped.facts`. Their
     tokens are in `tokens.facts`. The other items get what's left, taken round-robin in the order playbook → gotchas →
     facts → locations → runs → tests, and one that doesn't fit is skipped and counted in `dropped`.
-  - A repo that isn't registered still answers 200, with `repo_indexed: false` and only `facts`. Code paths come from
+  - A repo that isn't indexed still answers 200, with `repo_indexed: false` and no `locations` or `tests`: a repo the
+    Hive doesn't know at all gets only `facts`; a seen repo (known, not indexed) gets its `facts`, `gotchas` and `runs`.
+    `repo_indexed` is `true` only for a repo registered by path or URL. Code paths come from
     `repo_files` (every tracked file of the default branch except `node_modules`, `vendor`, `dist`, ...), filled by ingest;
     repos ingested before this existed get it on their next ingest.
   - `also_repos`: other repos to read too, cleaned and checked as for `/v1/recall`. `facts` and `gotchas` read their
@@ -485,7 +491,7 @@ an expired lease puts it back in the queue, and after 3 attempts (expired or fai
     scope; its facts, locations, runs and tests) are packed first into `BRIEF_MAIN_SHARE` (60%) of `budget_tokens`; then
     the main repo's leftovers followed by the extra repos' items share what's left. Each section lists the main repo's
     items first. Only when `also_repos` is sent, each location and run gets its
-    `repo_key` and the answer gets `unknown_repos: [...]` (keys that aren't registered, so weren't read).
+    `repo_key` and the answer gets `unknown_repos: [...]` (keys the Hive doesn't know, not even as seen, so weren't read).
   - With teams, `facts`, `gotchas` and the budget follow the order of preference (see Teams).
   - Each fact in the answer's `gotchas` and `facts` (after the budget) gets `use_count + 1` and `last_used_at = now()`,
     like `/v1/recall`, except a standing rule the similarity search didn't find too (else every convention would look
@@ -516,32 +522,51 @@ an expired lease puts it back in the queue, and after 3 attempts (expired or fai
 
 ## Repos (ingest + verify)
 
-A repo is registered one of two ways (`source`): by **path**, read through a read-only mount
+A repo is **known** the first time something writes about it: a factory record (`asf_run`, `asf_dialog`), an agent's
+`turn` or `session` with a `repo_key`, a fact written to `repo:<key>` (`POST /v1/facts`, MCP `hive_remember`, a
+distilled candidate), or a curator approving or moving a fact there. That makes a `seen` row (`source: "seen"`,
+`seen_via: asf | agent | fact | curator`, `registered_at` = first seen) with no checkout: its facts and records are
+stored, searched and handed out as for any repo, `also_repos` reads it, a team can list it, but ingest and the sync
+skip it, verify reports its code anchors as `unverifiable_here` (never `missing`, so nothing is retracted for them),
+and briefs say `repo_indexed: false`. Reads (brief, recall, search, the MCP read tools) never make a repo known. A key
+that isn't repo-key shaped makes no row (the fact or turn is still stored); a key that differs from a known one only in
+letter case is written under the known key (a fact only once it is stored: a refused one makes no row), and a read
+under it reads the known key (a brief answers with that `repo_key`; `also_repos` drops a twin of the main repo or of
+another entry). With twins in the table, a repo registered by path or URL wins over a seen one, then the oldest. GitLab: the factory keys a repo `gl/<group>/<repo>` while the plugin and
+`remote_url` key it `<host>/<path>`, so one GitLab repo can have two rows; each is indexed on its own (no alias).
+
+A repo is **indexed** once registered, one of two ways (`source`): by **path**, read through a read-only mount
 (`HIVE_REPOS_HOST_ROOT`, default `~/dev`, at `/repos`), or by **URL**, which the hive clones into its own
 `hive-clones` volume (`HIVE_CLONES_ROOT`, `/data/repos`) and fetches before every ingest. Use a URL on a host with no
 checkout (a cloud box).
 
 - `POST /v1/repos` — curator. One of:
   - `{path, key?}`: a git repo by its host path (or a path relative to the root). `key` defaults from `origin`
-    (`github.com/o/r` → `gh/o/r`, same rule as the plugin). Re-registering a path repo updates it (`200`; new is `201`).
+    (`github.com/o/r` → `gh/o/r`, same rule as the plugin). Re-registering a path repo updates it, and a seen repo becomes a path repo in place (`200`; new is `201`).
   - `{url, key?, token?}`: `url` must be `https://github.com/<owner>/<repo>` (optionally `.git`); ssh, scp-style,
     `http:`, `file:` and other hosts are `400`. `key` defaults to `gh/<owner>/<repo>`. `token` (a fine-grained,
     read-only PAT, for private repos) is stored encrypted under `HIVE_SECRET_KEY` and is write-only: no answer, log or
     file in the clone ever contains it. Clones the default branch (a failed clone leaves nothing behind and answers
-    `400` with `repository not found`, `authentication failed: ...` or `network: ...`), then `201`.
-  - `409` if the key is already registered in the other form, or (for a URL) at all. `503` if a `token` is sent and
+    `400` with `repository not found`, `authentication failed: ...` or `network: ...`), then `201`. A seen repo
+    becomes a URL repo in place.
+  - Registering a key that is already known in another letter case keeps the known key (and its row).
+  - `409` if the key is already registered in the other form, or (for a URL) by path or URL at all. `503` if a `token` is sent and
     `HIVE_SECRET_KEY` is not set. Request bodies are never logged.
 - `PUT /v1/repos/:key/token` `{token}` — curator. Replace a URL repo's token (URL-encode the `/` in the key). `400` for a
   path repo, `404` for an unknown key, `503` without `HIVE_SECRET_KEY`. Answers `{repo: {key, has_token: true}}`.
 - `DELETE /v1/repos/:key` — curator. Unregister: the repo row, its indexed docs and chunks, and its team links go, in one
-  transaction; facts and commit episodes stay. A URL repo's clone directory is removed too (only if it is inside
-  `HIVE_CLONES_ROOT`); a path repo's directory is never touched. `404` for an unknown key.
-- `GET /v1/repos` — every repo with `source` (`path | url`), `url` (URL repos), `has_token`, `last_fetched_at`,
-  `host_path` (path repos; `null` for URL repos), last ingested sha/time, `ingest_summary`, `ingest_error`, and
-  counts of indexed docs, chunks and commits, and `anchors: {verified, drifted, missing, unverifiable_here, unverified}`:
+  transaction; facts and episodes stay. A URL repo's clone directory is removed too (only if it is inside
+  `HIVE_CLONES_ROOT`); a path repo's directory is never touched. A seen repo has only its row (and team links) to go;
+  the next write about it makes it known again. `404` for an unknown key.
+- `GET /v1/repos` — every repo with `source` (`path | url | seen`), `seen_via` (seen repos; `null` otherwise), `url`
+  (URL repos), `has_token`, `last_fetched_at`, `host_path` (path repos; `null` for URL and seen repos), last ingested
+  sha/time, `ingest_summary`, `ingest_error`, counts of indexed docs, chunks and commits, `facts_active` and
+  `facts_candidate` (facts in `repo:<key>`), `records` (its `asf_run` and `asf_dialog` episodes), and `anchors: {verified, drifted, missing, unverifiable_here, unverified}`:
   the anchors of active + candidate facts in that repo (by the anchor's `repo_key`, else the fact's `repo:` scope), by verify status.
-- `GET /v1/repo-keys` — members and curators. `{repo_keys}`: the keys of registered repos plus every `repo:<key>` scope of an
-  `active` or `candidate` fact (retracted and superseded facts don't count), once each, in byte order.
+- `GET /v1/repo-keys` — members and curators. `{repo_keys}`: the keys of repos registered by path or URL, every `repo:<key>`
+  scope of an `active` or `candidate` fact (retracted and superseded facts don't count), and seen repos that hold a
+  factory record (`asf_run` or `asf_dialog`), once each, in byte order. A seen repo with only retracted facts and no
+  factory record is left out, so throwaway test repos don't fill the pickers.
 - `GET /v1/repos/files?key=` — every document considered, with `status` (`indexed | empty | skipped | error`)
   and why (`no text layer (scanned PDF?)`, `too large`, ...).
 - `POST /v1/repos/ingest` `{key}` — curator. Ingest now, then verify that repo; returns both summaries. `409` if
@@ -567,7 +592,7 @@ read directly (no Office needed). Chunks are ~1500 chars, split at headings and 
 clone, reset to the committed default branch, never anyone's unsaved edits) and looks for its quote:
 `verified` (found; if it moved, `verify_note` says from where to where and `found_line` is updated),
 `drifted` (not verbatim, but a ≥60% similar passage is there: the source was edited), `missing` (file deleted
-or nothing similar), `unverifiable_here` (repo not registered, or nothing to check). Quotes from conversations
+or nothing similar), `unverifiable_here` (repo not registered or only seen, or nothing to check). Quotes from conversations
 are checked against their episode. A file that looks deleted is re-checked after 1 s (git checkout deletes
 then rewrites). An `ingested` fact is retracted only when all its file anchors are missing on two passes in a
 row; authored facts are never retracted by verify, they're flagged for a person.

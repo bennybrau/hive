@@ -18,7 +18,7 @@ async function signIn(page: import("@playwright/test").Page, token: string) {
 test("a member sees repos with anchor health, but no Read again now", async ({ page }) => {
   expect(MEMBER, "HIVE_E2E_TOKEN is not set").not.toBe("");
   const res = await page.request.get(`${HIVE}/v1/repos`, { headers: { authorization: `Bearer ${MEMBER}` } });
-  const repos = (await res.json()).repos as { key: string; anchors: { verified: number } }[];
+  const repos = ((await res.json()).repos as { key: string; source: string; anchors: { verified: number } }[]).filter((r) => r.source !== "seen");
   test.skip(repos.length === 0, "no repos registered on this hive");
 
   await signIn(page, MEMBER);
@@ -36,7 +36,7 @@ test("a member sees repos with anchor health, but no Read again now", async ({ p
 test("a curator reads a repo again now and sees both summaries", async ({ page }) => {
   expect(CURATOR, "HIVE_E2E_CURATOR_TOKEN is not set").not.toBe("");
   const res = await page.request.get(`${HIVE}/v1/repos`, { headers: { authorization: `Bearer ${CURATOR}` } });
-  const repos = (await res.json()).repos as { key: string }[];
+  const repos = ((await res.json()).repos as { key: string; source: string }[]).filter((r) => r.source !== "seen");
   test.skip(repos.length === 0, "no repos registered on this hive");
 
   await signIn(page, CURATOR);
