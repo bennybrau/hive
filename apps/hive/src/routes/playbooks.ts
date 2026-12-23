@@ -3,6 +3,7 @@ import type pg from "pg";
 import {
   createPlaybook, getPlaybook, listPlaybooks, PlaybookError, retractPlaybook, updatePlaybook, type PlaybookInput,
 } from "../playbooks.js";
+import { resolveScopeKey } from "../repo-known.js";
 import { resolveScope, ScopeError } from "../scope.js";
 
 const itemSchema = {
@@ -40,7 +41,8 @@ async function sharedScope(pool: pg.Pool, req: FastifyRequest, scope: string, re
   if (scope === "team" || scope.startsWith("team:")) throw new PlaybookError(400, "a playbook can't be in a team scope (use global or repo)");
   let resolved: string;
   try {
-    resolved = await resolveScope(pool, scope, req.instance!, { repoKey });
+    // a repo in another letter case is stored under its known key, which is the one briefs read
+    resolved = await resolveScopeKey(pool, await resolveScope(pool, scope, req.instance!, { repoKey }));
   } catch (err) {
     if (err instanceof ScopeError) throw new PlaybookError(400, err.message);
     throw err;
@@ -63,7 +65,7 @@ export function playbookRoutes(app: FastifyInstance, pool: pg.Pool): void {
   app.get<{ Querystring: { scope?: string } }>(
     "/v1/playbooks",
     { schema: { querystring: { type: "object", properties: { scope: { type: "string", maxLength: 220 } } } } },
-    async (req) => ({ playbooks: await listPlaybooks(pool, req.query.scope) }),
+    async (req) => ({ playbooks: await listPlaybooks(pool, req.query.scope && (await resolveScopeKey(pool, req.query.scope))) }),
   );
 
   app.get<{ Params: { id: string } }>("/v1/playbooks/:id", { schema: { params: idParams } }, async (req, reply) => {

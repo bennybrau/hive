@@ -418,6 +418,20 @@ describe("letter case on reads and indexing", () => {
     expect(await repoCount()).toBe(count);
   });
 
+  it("a playbook written under a twin is stored under the known key, listed and handed out under both", async () => {
+    await asfRun();
+    const res = await inject(curator.token, "POST", "/v1/playbooks", { scope: `repo:${TWIN}`, title: "Run the export", applies_words: ["export"], steps: [{ text: "Use the replica", fact_ids: [] }] });
+    expect(res.statusCode, res.body).toBe(201);
+    expect(res.json().playbook.scope).toBe(`repo:${SEEN}`);
+    for (const key of [SEEN, TWIN]) {
+      const brief = (await inject(alice.token, "POST", "/v1/brief", { task: "run the export", repo_key: key })).json();
+      expect(brief.playbook.map((p: { title: string }) => p.title)).toEqual(["Run the export"]);
+      const listed = (await inject(alice.token, "GET", `/v1/playbooks?scope=${encodeURIComponent(`repo:${key}`)}`)).json();
+      expect(listed.playbooks).toHaveLength(1);
+    }
+    expect(await repoCount()).toBe(1);
+  });
+
   it("also_repos: a twin of the main repo or of another entry is dropped", async () => {
     await pool.query("insert into repos (key) values ($1), ('gh/acme/web')", [SEEN]);
     expect(await resolveAlsoRepos(pool, SEEN, [TWIN, "gh/acme/web", "gh/Acme/Web"])).toEqual({ known: ["gh/acme/web"], unknown: [] });
