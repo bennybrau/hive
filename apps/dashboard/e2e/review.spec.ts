@@ -244,17 +244,49 @@ test("a curator keeps a fact the member corrected after an answer cited it", asy
     .toBe("active false");
 });
 
-test("a member sees no Review link and a curators-only note at /review", async ({ page }) => {
+test("a member reviews only their own candidates: Review link, no curators-only note, no shared candidate", async ({ page }) => {
   expect(MEMBER, "HIVE_E2E_TOKEN is not set").not.toBe("");
+  expect(CURATOR, "HIVE_E2E_CURATOR_TOKEN is not set").not.toBe("");
+  expect(RUN, "HIVE_E2E_RUN is not set").not.toBe("");
+  const marker = `${RUN}p${Date.now()}`;
+  // The member's own global fact: shared, so it waits for a curator, not in the member's queue.
+  const res = await page.request.post(`${HIVE}/v1/facts`, {
+    headers: { authorization: `Bearer ${MEMBER}` },
+    data: { text: `Dashboard e2e shared candidate ${marker}: not in a member's queue.`, kind: "gotcha", scope: "global" },
+  });
+  expect(res.status()).toBe(201);
+  const id = (await res.json()).fact.id as string;
+  created.push(id);
+  expect((await res.json()).fact.status).toBe("candidate");
+
   await page.goto(`${HIVE}/`);
   await page.getByLabel("Token").fill(MEMBER);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
   await expect(page).toHaveURL(/:\/\/[^/]+\/$/);
-  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Review" })).toHaveCount(0);
-  await page.evaluate(() => {
-    history.pushState(null, "", "/review");
-    dispatchEvent(new PopStateEvent("popstate"));
-  });
-  await expect(page.getByRole("note")).toContainText("curators only");
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Review" }).click();
+  await expect(page).toHaveURL(/\/review$/);
+
+  await expect(page.getByText("curators only")).toHaveCount(0);
+  await expect(page.getByText("visible only to you")).toBeVisible();
+  await expect(page.getByText("Loading…")).toHaveCount(0);
+  const card = page.getByRole("article", { name: "Fact" });
+  await expect(card.or(page.getByText("Nothing waiting for review"))).toBeVisible();
+
+  // Step through every card the member has; none is the shared candidate. Nothing is decided.
+  if (await card.isVisible()) {
+    const prev = card.getByRole("button", { name: "Previous fact" });
+    const next = card.getByRole("button", { name: "Next fact" });
+    while (await prev.isEnabled()) await prev.click();
+    const of = Number((await card.locator(".pos .label").textContent())!.replace(/.* of /, ""));
+    for (let i = 0; i < of; i++) {
+      expect(await card.getAttribute("data-id")).not.toBe(id);
+      if (!(await next.isEnabled())) break;
+      await next.click();
+    }
+  }
+  await expect(page.locator(`article[data-id="${id}"]`)).toHaveCount(0);
+
+  const got = await page.request.get(`${HIVE}/v1/facts/${id}`, { headers: { authorization: `Bearer ${CURATOR}` } });
+  expect((await got.json()).fact.status).toBe("candidate");
 });
