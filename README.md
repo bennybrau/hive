@@ -214,10 +214,10 @@ linux/amd64 and linux/arm64. Each `vX.Y.Z` release attaches the compose file, `h
 
 ```bash
 mkdir hive && cd hive
-V=v0.2.0; R=https://github.com/bennybrau/hive/releases/download/$V
+V=v0.3.0; R=https://github.com/bennybrau/hive/releases/download/$V
 curl -fsSL -o docker-compose.yml $R/docker-compose.release.yml
 curl -fsSL -o .env $R/hive.env.example
-# in .env: POSTGRES_PASSWORD=$(openssl rand -hex 24), HIVE_SECRET_KEY=$(openssl rand -hex 32), HIVE_VERSION=0.2.0
+# in .env: POSTGRES_PASSWORD=$(openssl rand -hex 24), HIVE_SECRET_KEY=$(openssl rand -hex 32), HIVE_VERSION=0.3.0
 docker compose up -d --wait
 docker compose exec hive node dist/cli/mint-token.js --name alice-laptop --user alice --role curator   # your token
 docker compose exec hive node dist/cli/mint-token.js --name hive-worker --user hive-worker --role worker
