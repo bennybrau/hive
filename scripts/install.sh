@@ -47,7 +47,7 @@ Hive install wizard.
 Usage: install.sh [install] [options]
        install.sh join --url <hive url> [--token <t>] [--version <v>] [--force]
 
-  --version <v>       Hive release to install, e.g. 0.2.0 (default: the latest release)
+  --version <v>       Hive release to install, e.g. 0.3.0 (default: the latest release)
   --dir <path>        install directory (default ~/hive)
   --project <name>    docker compose project (default hive); use another to run a second Hive on this host
   --non-interactive   never prompt; answers come from the environment (see docs/INSTALL.md)

@@ -25,7 +25,7 @@ accepts the token, downloads the plugin that matches the Hive's version, writes 
 [INSTALL.md](INSTALL.md#join).
 
 If `join` stops with `no plugin download for Hive version 'dev'`, the Hive was built from source rather than a
-release. Ask whoever runs it which version to use and add `--version <v>` (a release such as `0.2.0`).
+release. Ask whoever runs it which version to use and add `--version <v>` (a release such as `0.3.0`).
 
 Hermes has one external memory provider at a time, so this replaces any other one you had on. Hermes's own
 MEMORY.md and USER.md keep working.
