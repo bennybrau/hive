@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { apiFetch, type Role } from "../api";
 import { EmptyState, Field, PageHeader } from "../ui";
-import { PHRASE, VERIFY, when } from "../words";
+import { count, PHRASE, VERIFY, when } from "../words";
 
 export type AnchorStatus = "verified" | "drifted" | "missing" | "unverifiable_here" | "unverified";
 
@@ -422,6 +422,16 @@ function indexUrl(repo: Repo): string {
   return "";
 }
 
+/** "3 facts, 2 more waiting for review, 5 factory records"; the middle part only when some are waiting. */
+function seenCounts(repo: Repo): string {
+  const { facts_active: live, facts_candidate: waiting, records } = repo;
+  return [
+    count(live, "fact", "facts"),
+    ...(waiting ? [`${waiting} ${live ? "more " : ""}waiting for review`] : []),
+    count(records, "factory record", "factory records"),
+  ].join(", ");
+}
+
 /** A seen repo: known from what was written about it, not indexed. A curator indexes it by URL or removes it. */
 function SeenItem({ repo, curator, onChanged }: { repo: Repo; curator: boolean; onChanged: () => void }) {
   const [indexing, setIndexing] = useState(false);
@@ -459,9 +469,7 @@ function SeenItem({ repo, curator, onChanged }: { repo: Repo; curator: boolean; 
         <time dateTime={repo.registered_at} title={first.title}>
           {first.text}
         </time>
-        <span>
-          {repo.facts_active} facts ({repo.facts_candidate} waiting for review), {repo.records} factory records
-        </span>
+        <span>{seenCounts(repo)}</span>
       </div>
       {curator &&
         (removing ? (

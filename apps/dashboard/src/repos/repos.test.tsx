@@ -326,7 +326,7 @@ describe("known, not indexed", () => {
     expect(within(line).getByRole("heading", { name: "gh/acme/seen" })).toBeTruthy();
     expect(within(line).getByText("First heard of from a factory run")).toBeTruthy();
     expect(within(line).getByText("2 days ago").tagName).toBe("TIME");
-    expect(within(line).getByText("3 facts (1 waiting for review), 5 factory records")).toBeTruthy();
+    expect(within(line).getByText("3 facts, 1 more waiting for review, 5 factory records")).toBeTruthy();
     expect(within(line).queryByLabelText("Anchor health")).toBeNull();
     expect(within(line).queryByRole("button", { name: "Files not indexed" })).toBeNull();
   });
@@ -409,6 +409,28 @@ describe("known, not indexed", () => {
     expect(seenHeading()).toBeNull();
     const del = fetchMock.mock.calls.filter(([, init]) => init?.method === "DELETE");
     expect(del.map(([u]) => String(u))).toEqual(["/v1/repos/gh%2Facme%2Fseen"]);
+  });
+
+  it.each([
+    [{ facts_active: 1, facts_candidate: 0, records: 1 }, "1 fact, 1 factory record"],
+    [{ facts_active: 0, facts_candidate: 1, records: 0 }, "0 facts, 1 waiting for review, 0 factory records"],
+  ])("counts %o as %s", async (counts, text) => {
+    repos = [seen("gh/acme/seen", counts)];
+    render(<Repos role="member" />);
+    await screen.findByRole("heading", { name: "gh/acme/seen" });
+    expect(within(item("gh/acme/seen")).getByText(text)).toBeTruthy();
+  });
+
+  it("says why when a remove fails, and keeps the line", async () => {
+    repos = [seen("gh/acme/seen")];
+    remove = () => json({ error: "no such repo" }, 404);
+    render(<Repos role="curator" />);
+    await screen.findByRole("heading", { name: "gh/acme/seen" });
+    const line = item("gh/acme/seen");
+    fireEvent.click(within(line).getByRole("button", { name: "Remove" }));
+    fireEvent.click(within(line).getByRole("button", { name: "Yes" }));
+    expect((await within(line).findByRole("alert")).textContent).toBe("no such repo");
+    expect(within(line).getByRole("button", { name: "Remove" })).toBeTruthy();
   });
 
   it("members see seen repos but no Index it or Remove", async () => {

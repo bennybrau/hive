@@ -268,8 +268,8 @@ checkout through the API (`POST /v1/repos`). With no repos indexed yet, the page
 
 A repo becomes known the first time something writes about it: a factory run, an agent's session, a saved fact or
 a curator. Until someone indexes it, it is listed under **Known, not indexed**, below the indexed repos (the heading
-only shows when there is one). Each line shows its key, **First heard of from …** and when, and how many facts
-(and how many of them are waiting for review) and factory records it has.
+only shows when there is one). Each line shows its key, **First heard of from …** and when, how many facts
+it has, how many more are waiting for review, and how many factory records.
 
 - **Index it** (curators): opens the URL form under the line, with the GitHub URL filled in when Hive can tell it
   (otherwise it is empty) and the key set to the repo's key, so the repo keeps its facts and records. Add a token
