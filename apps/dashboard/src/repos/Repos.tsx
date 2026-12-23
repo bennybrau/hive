@@ -8,6 +8,8 @@ export type AnchorStatus = "verified" | "drifted" | "missing" | "unverifiable_he
 export interface Repo {
   key: string;
   source: "path" | "url" | "seen";
+  seen_via: "asf" | "agent" | "fact" | "curator" | null;
+  registered_at: string;
   url: string | null;
   has_token: boolean;
   last_fetched_at: string | null;
@@ -20,6 +22,9 @@ export interface Repo {
   docs: number;
   chunks: number;
   commits: number;
+  facts_active: number;
+  facts_candidate: number;
+  records: number;
   anchors: Record<AnchorStatus, number>;
 }
 
@@ -41,6 +46,14 @@ interface SyncResult {
 const NO_SECRET_KEY = "Hive can't store tokens: HIVE_SECRET_KEY is not set on the server.";
 
 const ANCHOR_STATES: AnchorStatus[] = ["verified", "drifted", "missing", "unverifiable_here", "unverified"];
+
+/** What first wrote about a seen repo, as "First heard of from …". */
+const SEEN_VIA: Record<NonNullable<Repo["seen_via"]>, string> = {
+  asf: "a factory run",
+  agent: "an agent's session",
+  fact: "a saved fact",
+  curator: "a curator",
+};
 
 async function errorOf(res: Response): Promise<string> {
   const body = (await res.json().catch(() => null)) as { error?: string } | null;
@@ -108,9 +121,19 @@ function summary(r: SyncResult): string {
   );
 }
 
-function AddByUrl({ onAdded }: { onAdded: () => void }) {
-  const [url, setUrl] = useState("");
-  const [key, setKey] = useState("");
+function AddByUrl({
+  onAdded,
+  initial,
+  heading = "Add by URL",
+  onCancel,
+}: {
+  onAdded: () => void;
+  initial?: { url: string; key: string };
+  heading?: string;
+  onCancel?: () => void;
+}) {
+  const [url, setUrl] = useState(initial?.url ?? "");
+  const [key, setKey] = useState(initial?.key ?? "");
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -149,7 +172,7 @@ function AddByUrl({ onAdded }: { onAdded: () => void }) {
 
   return (
     <form className="repos-add" onSubmit={(e) => void submit(e)}>
-      <h2>Add by URL</h2>
+      <h2>{heading}</h2>
       <div className="repos-add-fields">
         <Field label="GitHub URL">
           {(p) => <input {...p} type="url" required value={url} disabled={busy} onChange={(e) => setUrl(e.target.value)} />}
@@ -167,6 +190,11 @@ function AddByUrl({ onAdded }: { onAdded: () => void }) {
         <button type="submit" disabled={busy}>
           {busy ? "Cloning…" : "Add repo"}
         </button>
+        {onCancel && (
+          <button type="button" disabled={busy} onClick={onCancel}>
+            Cancel
+          </button>
+        )}
       </div>
       {error && (
         <p className="error" role="alert">
@@ -387,6 +415,92 @@ function RepoItem({ repo, curator, onIngested }: { repo: Repo; curator: boolean;
   );
 }
 
+/** The URL Index it starts from: the seen repo's GitHub remote, else its gh/ key as a GitHub URL, else nothing. */
+function indexUrl(repo: Repo): string {
+  if (repo.remote_url?.startsWith("https://github.com/")) return repo.remote_url;
+  if (repo.key.startsWith("gh/")) return `https://github.com/${repo.key.slice(3)}`;
+  return "";
+}
+
+/** A seen repo: known from what was written about it, not indexed. A curator indexes it by URL or removes it. */
+function SeenItem({ repo, curator, onChanged }: { repo: Repo; curator: boolean; onChanged: () => void }) {
+  const [indexing, setIndexing] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function remove() {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await apiFetch(`/v1/repos/${encodeURIComponent(repo.key)}`, { method: "DELETE" });
+      if (res.ok) {
+        onChanged();
+      } else {
+        setRemoving(false);
+        setError(await errorOf(res));
+      }
+    } catch (err) {
+      setRemoving(false);
+      setError(err instanceof Error ? err.message : "Couldn't remove the repo.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const first = when(repo.registered_at);
+  return (
+    <li data-key={repo.key}>
+      <div className="repos-head">
+        <h3>{repo.key}</h3>
+      </div>
+      <div className="repos-meta">
+        {repo.seen_via && <span>First heard of from {SEEN_VIA[repo.seen_via]}</span>}
+        <time dateTime={repo.registered_at} title={first.title}>
+          {first.text}
+        </time>
+        <span>
+          {repo.facts_active} facts ({repo.facts_candidate} waiting for review), {repo.records} factory records
+        </span>
+      </div>
+      {curator &&
+        (removing ? (
+          <div className="repos-actions">
+            <span>Remove {repo.key}? The Hive stops listing it; its facts and records are kept.</span>
+            <button type="button" className="danger" disabled={busy} onClick={() => void remove()}>
+              Yes
+            </button>
+            <button type="button" disabled={busy} onClick={() => setRemoving(false)}>
+              Cancel
+            </button>
+          </div>
+        ) : (
+          <div className="repos-actions">
+            <button type="button" aria-expanded={indexing} onClick={() => setIndexing(!indexing)}>
+              Index it
+            </button>
+            <button type="button" onClick={() => setRemoving(true)}>
+              Remove
+            </button>
+          </div>
+        ))}
+      {curator && indexing && !removing && (
+        <AddByUrl
+          heading={`Index ${repo.key} by URL`}
+          initial={{ url: indexUrl(repo), key: repo.key }}
+          onAdded={onChanged}
+          onCancel={() => setIndexing(false)}
+        />
+      )}
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+    </li>
+  );
+}
+
 /** /repos: every registered repo, its ingest state and anchor health. */
 export function Repos({ role }: { role: Role }) {
   const [repos, setRepos] = useState<Repo[] | null>(null);
@@ -397,8 +511,7 @@ export function Repos({ role }: { role: Role }) {
     apiFetch("/v1/repos")
       .then(async (res) => {
         if (!res.ok) throw new Error(`The hive answered ${res.status}.`);
-        // seen repos (known from what was written about them, not indexed) wait for their own view (#31)
-        return ((await res.json()) as { repos: Repo[] }).repos.filter((r) => r.source !== "seen");
+        return ((await res.json()) as { repos: Repo[] }).repos;
       })
       .then((r) => {
         if (!live) return;
@@ -411,6 +524,9 @@ export function Repos({ role }: { role: Role }) {
     };
   }, []);
   useEffect(load, [load]);
+  // Seen repos (known from what was written about them) are listed apart, so "No repos yet" still means none indexed.
+  const indexed = repos?.filter((r) => r.source !== "seen");
+  const seen = repos?.filter((r) => r.source === "seen") ?? [];
 
   return (
     <main className="page repos-page">
@@ -422,7 +538,7 @@ export function Repos({ role }: { role: Role }) {
         </p>
       )}
       {!repos && !error && <p className="help">Loading repos…</p>}
-      {repos && repos.length === 0 && (
+      {indexed && indexed.length === 0 && (
         <EmptyState title="No repos yet">
           A curator adds a repo by its GitHub URL, or by pointing Hive at its checkout; Hive then reads its docs and commits.{" "}
           <span className="help">
@@ -430,12 +546,22 @@ export function Repos({ role }: { role: Role }) {
           </span>
         </EmptyState>
       )}
-      {repos && repos.length > 0 && (
+      {indexed && indexed.length > 0 && (
         <ul className="repos-list">
-          {repos.map((r) => (
+          {indexed.map((r) => (
             <RepoItem key={r.key} repo={r} curator={role === "curator"} onIngested={() => void load()} />
           ))}
         </ul>
+      )}
+      {seen.length > 0 && (
+        <section className="repos-seen" aria-labelledby="repos-seen-title">
+          <h2 id="repos-seen-title">Known, not indexed</h2>
+          <ul className="repos-list">
+            {seen.map((r) => (
+              <SeenItem key={r.key} repo={r} curator={role === "curator"} onChanged={() => void load()} />
+            ))}
+          </ul>
+        </section>
       )}
     </main>
   );

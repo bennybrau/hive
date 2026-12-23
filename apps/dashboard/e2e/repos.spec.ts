@@ -4,6 +4,7 @@ import { expect, test } from "@playwright/test";
 const HIVE = process.env.HIVE_URL ?? "http://127.0.0.1:8800";
 const MEMBER = process.env.HIVE_E2E_TOKEN ?? "";
 const CURATOR = process.env.HIVE_E2E_CURATOR_TOKEN ?? "";
+const RUN = process.env.HIVE_E2E_RUN ?? "";
 
 async function signIn(page: import("@playwright/test").Page, token: string) {
   await page.goto(`${HIVE}/`);
@@ -44,4 +45,30 @@ test("a curator reads a repo again now and sees both summaries", async ({ page }
   await row.getByRole("button", { name: "Read again now" }).click();
   await expect(row.getByRole("status")).toContainText("Checked", { timeout: 120_000 });
   await expect(row.getByRole("button", { name: "Read again now" })).toBeEnabled();
+});
+
+test("a curator sees a repo known only from a saved fact, and removes it", async ({ page }) => {
+  expect(CURATOR, "HIVE_E2E_CURATOR_TOKEN is not set").not.toBe("");
+  expect(RUN, "HIVE_E2E_RUN is not set").not.toBe("");
+  const key = `e2e/seen-${RUN}`;
+  const auth = { authorization: `Bearer ${CURATOR}` };
+  const res = await page.request.post(`${HIVE}/v1/facts`, {
+    headers: auth,
+    data: { text: `Dashboard e2e fact ${RUN}: a seen repo is listed under Known, not indexed.`, kind: "convention", scope: `repo:${key}` },
+  });
+  expect(res.status()).toBe(201);
+  const id = (await res.json()).fact.id as string;
+  try {
+    await signIn(page, CURATOR);
+    const known = page.getByRole("region", { name: "Known, not indexed" });
+    const row = known.locator(`li[data-key="${key}"]`);
+    await expect(row.getByRole("heading", { name: key })).toBeVisible();
+    await expect(row).toContainText("First heard of from a saved fact");
+    await row.getByRole("button", { name: "Remove" }).click();
+    await row.getByRole("button", { name: "Yes" }).click();
+    await expect(page.locator(`li[data-key="${key}"]`)).toHaveCount(0);
+  } finally {
+    // The script's trap retracts the fact if this doesn't, and deletes the seen row if it is still there.
+    await page.request.post(`${HIVE}/v1/facts/${id}/curate`, { headers: auth, data: { action: "retire", note: "e2e cleanup" } }).catch(() => {});
+  }
 });

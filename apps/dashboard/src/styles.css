@@ -185,7 +185,7 @@ table.stats .num { text-align: right; font-variant-numeric: tabular-nums; }
 .repos-list { list-style: none; margin: 0; padding: 0; max-width: 100ch; }
 .repos-list > li { display: grid; gap: 6px; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .repos-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
-.repos-head h2 { font-size: 15px; font-weight: 600; margin: 0; }
+.repos-head h2, .repos-head h3 { font-size: 15px; font-weight: 600; margin: 0; }
 .repos-path { color: var(--muted); overflow-wrap: anywhere; }
 .repos-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; color: var(--muted); }
 .repos-anchors { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; }
@@ -193,6 +193,8 @@ table.stats .num { text-align: right; font-variant-numeric: tabular-nums; }
 .repos-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .repos-add { display: grid; gap: 10px; max-width: 100ch; padding: 4px 0 16px; border-bottom: 1px solid var(--line); }
 .repos-add h2 { font-size: 15px; font-weight: 600; margin: 0; }
+.repos-seen > h2 { font-size: 15px; font-weight: 600; margin: 24px 0 0; }
+.repos-list .repos-add { padding-bottom: 0; border-bottom: 0; }
 .repos-add-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(24ch, 1fr)); gap: 12px; align-items: start; }
 .repos-add-fields > .ui-field { grid-row: span 3; grid-template-rows: subgrid; row-gap: var(--s-2); }
 .repos-token { display: grid; gap: 8px; max-width: 48ch; }
