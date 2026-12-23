@@ -147,6 +147,13 @@ describe("repos view", () => {
     expect((await screen.findByRole("heading", { name: "No repos yet" })).parentElement!.textContent).toContain("pointing Hive at its checkout");
   });
 
+  it("leaves out seen repos (not indexed) for now", async () => {
+    repos = [...repos, repo("gh/acme/seen", { source: "seen", host_path: null, last_ingested_at: null, last_ingested_sha: null })];
+    render(<Repos role="member" />);
+    await screen.findByRole("heading", { name: "gh/acme/proj" });
+    expect(item("gh/acme/seen")).toBeNull();
+  });
+
   it("members don't get a Read again now button", async () => {
     render(<Repos role="member" />);
     await screen.findByRole("heading", { name: "gh/acme/proj" });

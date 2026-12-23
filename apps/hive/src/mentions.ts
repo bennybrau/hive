@@ -1,24 +1,29 @@
 import type pg from "pg";
 import { repoKeyFromRemote } from "./repo-key.js";
+import { KEY_MAX, KEY_SHAPE } from "./repo-known.js";
 
 /** A session names at most this many repos (most mentioned first). */
 export const MENTIONED_MAX = 3;
 /** A bare repo name counts only from this many characters and this many mentions. */
 const BARE_MIN_CHARS = 5;
 const BARE_MIN_COUNT = 2;
-/** Same shape as a registered repo key (routes/repos.ts KEY). */
-const KEY_SHAPE = /^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)+$/;
 /** github.com/<these>/… are GitHub's own pages, not repos. */
 const GITHUB_PAGES = new Set([
   "about", "apps", "collections", "enterprise", "explore", "features", "login", "marketplace", "new", "notifications",
   "orgs", "pricing", "search", "settings", "site", "sponsors", "topics", "users",
 ]);
 
-/** Every repo key there is: registered repos and the repo scopes of active or candidate facts. */
+/**
+ * Every repo key there is: repos registered by path or URL, the repo scopes of active or candidate facts, and seen
+ * repos that hold a factory record (a seen repo with only retracted facts stays out, so test repos don't fill pickers).
+ */
 export async function knownRepoKeys(db: pg.Pool | pg.PoolClient): Promise<string[]> {
   const { rows } = await db.query<{ key: string }>(
     `select key from (
-       select key from repos
+       select key from repos where source in ('path', 'url')
+       union
+       select r.key from repos r
+       where r.source = 'seen' and exists (select 1 from episodes e where e.repo_key = r.key and e.kind in ('asf_run', 'asf_dialog'))
        union
        select substr(scope, 6) from facts where scope like 'repo:%' and status in ('active', 'candidate')
      ) k order by key collate "C"`,
@@ -46,7 +51,7 @@ export function mentionedRepos(text: string, knownKeys: string[], ownKey: string
   let rest = text;
   const add = (key: string, at: number, n = 1) => {
     key = byLower.get(key.toLowerCase()) ?? key;
-    if (!KEY_SHAPE.test(key) || key.length > 200) return;
+    if (!KEY_SHAPE.test(key) || key.length > KEY_MAX) return;
     const s = seen.get(key);
     if (s) s.count += n;
     else seen.set(key, { count: n, first: at });

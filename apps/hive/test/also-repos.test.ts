@@ -218,6 +218,8 @@ describe("brief with also_repos", () => {
     const four = await post(alice.token, "/v1/brief", { task: TASK, repo_key: A, also_repos: [B, C, "x/1", "x/2"] });
     expect(four.statusCode).toBe(400);
     await fact({ scope: "repo:gh/acme/nope", text: "Unregistered repo billing invoice rounding note" });
+    // the fact made the repo known (a seen row); without it, as before bennybrau/hive#29, the repo is unknown
+    await pool.query("delete from repos where key = 'gh/acme/nope'");
     await runEmbedPass(pool, embedder);
     const b = await brief({ also_repos: [` ${B} `, B, A] });
     expect(b.unknown_repos).toEqual([]);

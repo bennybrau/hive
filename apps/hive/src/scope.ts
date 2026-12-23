@@ -1,5 +1,6 @@
 import type pg from "pg";
 import type { Instance } from "./auth.js";
+import { findRepo, KEY_MAX, KEY_SHAPE } from "./repo-known.js";
 
 export class ScopeError extends Error {}
 /** The team named in a team scope doesn't exist (404). */
@@ -81,14 +82,22 @@ export function readableScopes(instance: Pick<Instance, "user_id">, repoKey: str
 export const MAX_ALSO_REPOS = 3;
 
 /**
- * Extra repos a read may also look in: trimmed, without duplicates or the main repo itself, split into
- * registered ones (`known`, in the order given) and the rest (`unknown`, not read). More than MAX_ALSO_REPOS is a ScopeError.
+ * Extra repos a read may also look in: trimmed, each under its stored key's letter case (findRepo), without duplicates
+ * or the main repo itself, split into known ones (`known`, a repo row, in the order given) and the rest (`unknown`,
+ * not read). More than MAX_ALSO_REPOS is a ScopeError.
  */
 export async function resolveAlsoRepos(pool: pg.Pool, repoKey: string, list: string[]): Promise<{ known: string[]; unknown: string[] }> {
-  const keys = [...new Set(list.map((k) => k.trim()).filter(Boolean))].filter((k) => k !== repoKey);
-  if (keys.length > MAX_ALSO_REPOS) throw new ScopeError(`also_repos takes at most ${MAX_ALSO_REPOS} repos`);
-  if (!keys.length) return { known: [], unknown: [] };
-  const { rows } = await pool.query<{ key: string }>("select key from repos where key = any($1)", [keys]);
-  const registered = new Set(rows.map((r) => r.key));
-  return { known: keys.filter((k) => registered.has(k)), unknown: keys.filter((k) => !registered.has(k)) };
+  const sent = [...new Set(list.map((k) => k.trim()).filter(Boolean))].filter((k) => k !== repoKey);
+  if (sent.length > MAX_ALSO_REPOS) throw new ScopeError(`also_repos takes at most ${MAX_ALSO_REPOS} repos`);
+  const resolved = await Promise.all(sent.map((k) => (KEY_SHAPE.test(k) && k.length <= KEY_MAX ? findRepo(pool, k) : null)));
+  const known: string[] = [];
+  const unknown: string[] = [];
+  const seen = new Set([repoKey]);
+  sent.forEach((k, i) => {
+    const key = resolved[i]?.key ?? k;
+    if (seen.has(key)) return;
+    seen.add(key);
+    (resolved[i] ? known : unknown).push(key);
+  });
+  return { known, unknown };
 }

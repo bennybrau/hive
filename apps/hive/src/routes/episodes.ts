@@ -3,6 +3,7 @@ import type pg from "pg";
 import type { Instance } from "../auth.js";
 import { userTurns } from "../distill.js";
 import { flagCorrection } from "../facts.js";
+import { ensureRepoKnown } from "../repo-known.js";
 import { readableScopes } from "../scope.js";
 
 interface Body {
@@ -98,6 +99,7 @@ function asfRunMetadataError(m: Record<string, unknown>): string | null {
  * An asf_dialog is what a person said to the factory (a gate note on a plan, an answer to its question) after the
  * bot's text, keyed by (repo_key, ref) too: a repost changes nothing and returns 200 deduped. It is distilled like a
  * session, so it needs a `user: ` line, and metadata.author names the person.
+ * A well-formed repo_key makes the repo known (ensureRepoKnown) and is stored under the existing key's letter case.
  */
 export function episodeRoutes(app: FastifyInstance, pool: pg.Pool, onWrite: () => void): void {
   app.post<{ Body: Body }>(
@@ -128,8 +130,6 @@ export function episodeRoutes(app: FastifyInstance, pool: pg.Pool, onWrite: () =
         if (Buffer.byteLength(b.content) > ASF_RUN_MAX_BYTES) {
           return reply.code(413).send({ error: `asf_dialog content is over ${ASF_RUN_MAX_BYTES} bytes` });
         }
-        const known = await pool.query("select 1 from repos where key = $1", [b.repo_key]);
-        if (!known.rowCount) return reply.code(400).send({ error: "unknown repo_key" });
         if (!b.content.split("\n").some((l) => l.startsWith("user: "))) {
           return reply.code(400).send({ error: "asf_dialog content needs a line starting with \"user: \"" });
         }
@@ -137,17 +137,19 @@ export function episodeRoutes(app: FastifyInstance, pool: pg.Pool, onWrite: () =
         if (typeof author !== "string" || !author.trim()) {
           return reply.code(400).send({ error: "asf_dialog needs metadata.author" });
         }
+        const repoKey = await ensureRepoKnown(pool, b.repo_key, { via: "asf" });
+        if (!repoKey) return reply.code(400).send({ error: "invalid repo_key" });
         const { rows } = await pool.query<Episode>(
           `insert into episodes (kind, instance_id, user_id, session_id, repo_key, ref, content, metadata)
            values ('asf_dialog', $1, $2, $3, $4, $5, $6, $7)
            on conflict (repo_key, ref) where kind = 'asf_dialog' do nothing
            returning id, created_at`,
-          [who.id, who.user_id, b.session_id ?? null, b.repo_key, b.ref, b.content, b.metadata],
+          [who.id, who.user_id, b.session_id ?? null, repoKey, b.ref, b.content, b.metadata],
         );
         if (!rows[0]) {
           const existing = await pool.query<Episode>(
             "select id, created_at from episodes where kind = 'asf_dialog' and repo_key = $1 and ref = $2",
-            [b.repo_key, b.ref],
+            [repoKey, b.ref],
           );
           return reply.code(200).send({ episode: existing.rows[0], deduped: true });
         }
@@ -168,17 +170,22 @@ export function episodeRoutes(app: FastifyInstance, pool: pg.Pool, onWrite: () =
         if (Buffer.byteLength(b.content) > ASF_RUN_MAX_BYTES) {
           return reply.code(413).send({ error: `asf_run content is over ${ASF_RUN_MAX_BYTES} bytes` });
         }
-        const known = await pool.query("select 1 from repos where key = $1", [b.repo_key]);
-        if (!known.rowCount) return reply.code(400).send({ error: "unknown repo_key" });
         const bad = asfRunMetadataError(b.metadata ?? {});
         if (bad) return reply.code(400).send({ error: bad });
+      }
+      // A factory record needs a repo-key shaped key; an agent's episode keeps a malformed one as sent (no repo row).
+      let repoKey: string | null = null;
+      if (b.repo_key) {
+        repoKey = await ensureRepoKnown(pool, b.repo_key, { via: b.kind === "asf_run" ? "asf" : "agent" });
+        if (!repoKey && b.kind === "asf_run") return reply.code(400).send({ error: "invalid repo_key" });
+        repoKey ??= b.repo_key;
       }
       const { rows } = await pool.query<Episode & { inserted: boolean }>(
         `insert into episodes (kind, instance_id, user_id, session_id, repo_key, ref, content, metadata)
          values ($1, $2, $3, $4, $5, $6, $7, $8)
          on conflict (repo_key, ref) where kind = 'asf_run' do update set metadata = excluded.metadata
          returning id, created_at, xmax = 0 as inserted`,
-        [b.kind, who.id, who.user_id, b.session_id ?? null, b.repo_key ?? null, b.ref ?? null, b.content, b.metadata ?? {}],
+        [b.kind, who.id, who.user_id, b.session_id ?? null, repoKey, b.ref ?? null, b.content, b.metadata ?? {}],
       );
       const { inserted, ...episode } = rows[0]!;
       if (!inserted) return reply.code(200).send({ episode, deduped: true });

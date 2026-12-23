@@ -80,7 +80,7 @@ describe("POST /v1/episodes kind=asf_dialog", () => {
     expect(await count("distill_jobs")).toBe(3);
   });
 
-  it("400 without a registered repo_key, a non-blank ref, a user line or metadata.author; 413 over 200 KiB", async () => {
+  it("400 without a well-formed repo_key, a non-blank ref, a user line or metadata.author; 413 over 200 KiB", async () => {
     const bad = async (payload: Record<string, unknown>, extra = true) => {
       const res = extra ? await postDialog(payload) : await post(curator.token, payload);
       expect(res.statusCode, res.body).toBe(400);
@@ -90,7 +90,8 @@ describe("POST /v1/episodes kind=asf_dialog", () => {
     expect(await bad({ kind: "asf_dialog", repo_key: REPO, content: DIALOG, metadata: META }, false)).toBe("asf_dialog needs repo_key and ref");
     expect(await bad({ ref: "" })).toBe("asf_dialog needs repo_key and ref");
     expect(await bad({ ref: "  " })).toBe("asf_dialog needs repo_key and ref");
-    expect(await bad({ repo_key: "gh/acme/nope" })).toBe("unknown repo_key");
+    expect(await bad({ repo_key: "nope" })).toBe("invalid repo_key");
+    expect(await bad({ repo_key: "gh/acme/a b" })).toBe("invalid repo_key");
     expect(await bad({ content: "assistant: a plan\nno user here" })).toBe('asf_dialog content needs a line starting with "user: "');
     expect(await bad({ content: "assistant: user: hidden" })).toBe('asf_dialog content needs a line starting with "user: "');
     expect(await bad({ metadata: undefined })).toBe("asf_dialog needs metadata.author");

@@ -15,7 +15,7 @@ export async function status(pool: pg.Pool, opts: StatusOpts, instance: Instance
     `select (select count(*) from facts)     as facts,
             (select count(*) from episodes)  as episodes,
             (select count(*) from instances where revoked_at is null) as instances,
-            (select count(*) from repos)     as repos,
+            (select count(*) from repos where source <> 'seen') as repos,
             (select count(*) from facts where embedding is null)
               + (select count(*) from episodes where embedding is null)
               + (select count(*) from doc_chunks where embedding is null) as unembedded`,

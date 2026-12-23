@@ -7,7 +7,7 @@ export type AnchorStatus = "verified" | "drifted" | "missing" | "unverifiable_he
 
 export interface Repo {
   key: string;
-  source: "path" | "url";
+  source: "path" | "url" | "seen";
   url: string | null;
   has_token: boolean;
   last_fetched_at: string | null;
@@ -397,7 +397,8 @@ export function Repos({ role }: { role: Role }) {
     apiFetch("/v1/repos")
       .then(async (res) => {
         if (!res.ok) throw new Error(`The hive answered ${res.status}.`);
-        return ((await res.json()) as { repos: Repo[] }).repos;
+        // seen repos (known from what was written about them, not indexed) wait for their own view (#31)
+        return ((await res.json()) as { repos: Repo[] }).repos.filter((r) => r.source !== "seen");
       })
       .then((r) => {
         if (!live) return;

@@ -32,7 +32,7 @@ export function homeRoutes(app: FastifyInstance, pool: pg.Pool, staleDays: numbe
       pool.query<{ count: number; last_read_at: Date | null; problems: number }>(
         `select count(*)::int as count, max(last_ingested_at) as last_read_at,
                 count(*) filter (where ingest_error is not null)::int as problems
-         from repos`,
+         from repos where source <> 'seen'`,
       ),
       curator
         ? pool.query<{ count: number }>("select count(*)::int as count from teams").then((r) => r.rows[0]!.count)
